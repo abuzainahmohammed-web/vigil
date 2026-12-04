@@ -22,7 +22,7 @@ Architecture Spec" document.
 
 ## Lab test on Windows PCs and a Crestron RMC4
 
-Follow `docs/site-test-plan.md`. Ready-built edge binaries are attached to each GitHub release;
+Follow `docs/site-test-plan.md`. A ready-built lab kit (Windows edge .exe, scripts, drivers, platform) is shared separately;
 to build them yourself: `cd edge && GOOS=windows GOARCH=amd64 go build -o vigil-edge-windows-amd64.exe ./cmd/vigil-edge`.
 
 ## Quick start (platform + edge on a laptop, no hardware)
