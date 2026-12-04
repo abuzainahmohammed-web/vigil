@@ -3,214 +3,892 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VIGIL</title>
+<title>VIGIL · Command Center</title>
+<link rel="icon" href="/icon.svg">
 <style>
-  :root { --ink:#0F172A; --muted:#475569; --line:#E2E8F0; --bg:#F4F6F9; --card:#FFFFFF; --accent:#1D4ED8;
-          --ok:#166534; --okbg:#DCFCE7; --warn:#92400E; --warnbg:#FEF3C7; --crit:#991B1B; --critbg:#FEE2E2; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between;
-           padding: 14px 28px; color: #fff; background: #0F172A; transition: background .4s; }
-  header.green { background: #166534; } header.blue { background: #1E40AF; } header.amber { background: #92400E; }
-  header.red { background: #991B1B; } header.flashing-red { animation: flash 1.2s infinite; }
-  @keyframes flash { 0%,100% { background: #991B1B; } 50% { background: #DC2626; } }
-  .brand { font-weight: 700; letter-spacing: .08em; font-size: 20px; }
-  .chip { padding: 7px 14px; border-radius: 999px; background: rgba(0,0,0,.28); font-weight: 600; font-size: 14px; }
-  main { max-width: 1360px; margin: 0 auto; padding: 24px 28px 48px; display: flex; flex-direction: column; gap: 22px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
-  .kpi .n { font-size: 30px; font-weight: 650; }
-  .kpi .l { color: var(--muted); font-size: 13px; }
-  h2 { font-size: 16px; margin: 0 0 10px; }
-  .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-  .critical { background: var(--critbg); color: var(--crit); } .warning { background: var(--warnbg); color: var(--warn); }
-  .info { background: #E0E7FF; color: #3730A3; } .ok { background: var(--okbg); color: var(--ok); }
-  .unknown { background: #F1F5F9; color: var(--muted); }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-  .live { background: #16A34A; animation: pulse 1.6s infinite; }
-  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(22,163,74,.55); } 70% { box-shadow: 0 0 0 8px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
-  .down { background: #DC2626; } .idle { background: #94A3B8; }
-  button { min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #CBD5E1; background: #fff; color: var(--ink);
-           font: 600 13px inherit; cursor: pointer; margin: 2px 4px 2px 0; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .pts { color: var(--muted); font-size: 13px; }
-  .muted { color: var(--muted); }
-  #login { max-width: 420px; margin: 80px auto; }
-  input { width: 100%; padding: 10px 12px; border: 1px solid #CBD5E1; border-radius: 10px; font: inherit; }
-  label { font-weight: 600; display: block; margin-bottom: 8px; }
-  .toast { position: fixed; bottom: 20px; right: 20px; background: #0F172A; color: #fff; padding: 12px 16px; border-radius: 10px; display: none; }
+:root {
+  --bg:#060A11; --bg2:#0A0F18; --panel:#0E1520; --panel2:#121B29; --line:#1C2738; --line2:#263349;
+  --text:#E7EEF8; --mute:#8496B0; --dim:#5B6B84;
+  --blue:#3B82F6; --cyan:#22D3EE; --green:#22C55E; --amber:#F59E0B; --red:#EF4444; --violet:#8B5CF6;
+  --hc:#0F5132; --hc2:#22C55E;
+  --r:14px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 8px 13px; background: var(--panel2); color: var(--text); font-weight: 600; border: 1px solid var(--line2); }
+button:hover { border-color: #3A4A66; }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+button.ghost { background: transparent; }
+button.danger { color: #FCA5A5; }
+button.sm { padding: 5px 10px; font-size: 12.5px; border-radius: 8px; }
+button:disabled { opacity: .45; cursor: default; }
+input, select { font: inherit; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); }
+input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--blue); }
+label { color: var(--mute); font-size: 12.5px; }
+.muted { color: var(--mute); }
+.dim { color: var(--dim); font-size: 12px; }
+[hidden] { display: none !important; }
+
+/* ---------- shell ---------- */
+.shell { display: grid; grid-template-columns: 236px 1fr; height: 100vh; }
+aside { background: linear-gradient(180deg, #0A111C, #070B12); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 16px 12px; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; }
+.brand b { font-size: 19px; letter-spacing: 3px; }
+.brand small { display: block; color: var(--dim); font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; }
+.navgroup { margin: 10px 0 4px; padding: 0 10px; font-size: 10.5px; color: var(--dim); letter-spacing: 1.3px; text-transform: uppercase; }
+.nav { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: none; border: 0; color: var(--mute); padding: 9px 10px; border-radius: 10px; font-weight: 550; position: relative; }
+.nav svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; flex: none; }
+.nav:hover { background: #101A28; color: var(--text); }
+.nav.on { background: linear-gradient(90deg, rgba(59,130,246,.22), rgba(59,130,246,.04)); color: #fff; }
+.nav.on::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--blue); }
+.nav .n { margin-left: auto; font-size: 11px; background: var(--red); color: #fff; border-radius: 99px; padding: 1px 7px; }
+.nav .n.soft { background: var(--line2); color: var(--text); }
+.me { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #1D4ED8, #7C3AED); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+
+.main { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.statusbar { position: relative; display: flex; align-items: center; gap: 18px; padding: 14px 26px; background: linear-gradient(90deg, var(--hc), color-mix(in srgb, var(--hc) 35%, var(--bg)) 70%); border-bottom: 1px solid rgba(255,255,255,.06); transition: background .6s; }
+.statusbar.flashing-red { animation: flashbar 1.1s steps(2, start) infinite; }
+@keyframes flashbar { 50% { background: linear-gradient(90deg, #2A0707, var(--bg)); } }
+.statusbar .lvl { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; }
+.statusbar .beacon { width: 12px; height: 12px; border-radius: 50%; background: var(--hc2); box-shadow: 0 0 0 0 var(--hc2); animation: beacon 2s infinite; }
+@keyframes beacon { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hc2) 70%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+.statusbar .chips { display: flex; gap: 8px; }
+.chip { font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 99px; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.08); }
+.statusbar .right { margin-left: auto; display: flex; align-items: center; gap: 14px; color: rgba(255,255,255,.75); font-size: 12.5px; }
+.clock { font-variant-numeric: tabular-nums; font-size: 15px; color: #fff; font-weight: 600; }
+.content { flex: 1; overflow-y: auto; padding: 22px 26px 40px; }
+.pagehead { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 18px; }
+.pagehead h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
+.pagehead p { margin: 3px 0 0; color: var(--mute); }
+.pagehead .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+/* ---------- panels ---------- */
+.grid { display: grid; gap: 16px; }
+.g-hero { grid-template-columns: 340px 1fr; }
+.g-2 { grid-template-columns: 1.35fr 1fr; }
+.g-3 { grid-template-columns: repeat(3, 1fr); }
+.panel { background: linear-gradient(180deg, var(--panel), #0B111B); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px; min-width: 0; }
+.panel h2 { margin: 0 0 12px; font-size: 13px; color: var(--mute); text-transform: uppercase; letter-spacing: 1.1px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.panel h2 .tools { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.kpi { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; position: relative; overflow: hidden; }
+.kpi .v { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.kpi .v small { font-size: 14px; color: var(--mute); font-weight: 600; }
+.kpi .l { font-size: 11.5px; color: var(--mute); text-transform: uppercase; letter-spacing: .8px; }
+.kpi .spark { position: absolute; right: 10px; bottom: 10px; opacity: .9; }
+.kpi .ic { position: absolute; right: 12px; top: 12px; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; }
+.kpi .ic svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; }
+
+.ringwrap { display: flex; align-items: center; gap: 18px; }
+.ringlegend div { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+/* ---------- streams ---------- */
+.streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.stream { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+.stream .eq { display: flex; gap: 2px; align-items: flex-end; height: 22px; }
+.stream .eq i { width: 3px; background: var(--green); border-radius: 2px; animation: eq 1s ease-in-out infinite; }
+.stream.down .eq i { background: var(--red); animation: none; height: 3px !important; }
+.stream.idle .eq i { background: var(--dim); animation: none; height: 5px !important; }
+@keyframes eq { 0%,100% { height: 4px; } 50% { height: 22px; } }
+.livedot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--green); box-shadow: 0 0 10px var(--green); animation: pulse 1.4s infinite; }
+.livedot.down { background: var(--red); box-shadow: 0 0 10px var(--red); }
+.livedot.idle { background: var(--dim); box-shadow: none; animation: none; }
+@keyframes pulse { 50% { opacity: .35; } }
+
+/* ---------- rooms ---------- */
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.room { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; cursor: pointer; transition: transform .15s, border-color .15s; }
+.room:hover { transform: translateY(-2px); border-color: var(--line2); }
+.room.bad { border-color: rgba(239,68,68,.5); box-shadow: inset 0 0 0 1px rgba(239,68,68,.15); }
+.room.warn { border-color: rgba(245,158,11,.45); }
+.room .top { display: flex; align-items: center; gap: 8px; }
+.room .top b { font-size: 14.5px; }
+.room .arts { display: flex; gap: 4px; margin: 10px 0 8px; flex-wrap: wrap; min-height: 36px; }
+.bar, .meter { height: 5px; border-radius: 5px; background: var(--line2); overflow: hidden; display: flex; }
+.bar i, .meter i { display: block; height: 100%; }
+
+/* ---------- lists / cards ---------- */
+.alertrow { display: flex; gap: 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+.alertrow:last-child { border-bottom: 0; }
+.alertrow .art { background: var(--panel2); border-radius: 10px; padding: 3px; flex: none; }
+.alertrow .t { flex: 1; min-width: 0; }
+.alertrow .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sev { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 750; padding: 3px 9px; border-radius: 99px; letter-spacing: .4px; text-transform: uppercase; }
+.sev.critical { background: rgba(239,68,68,.16); color: #FCA5A5; }
+.sev.warning { background: rgba(245,158,11,.16); color: #FCD34D; }
+.sev.info { background: rgba(59,130,246,.16); color: #93C5FD; }
+.sev.ok, .sev.online { background: rgba(34,197,94,.14); color: #86EFAC; }
+.sev.offline { background: rgba(239,68,68,.16); color: #FCA5A5; }
+.sev.unknown, .sev.acknowledged, .sev.resolved { background: rgba(148,163,184,.14); color: #CBD5E1; }
+
+.filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+.fchip { background: var(--panel); border: 1px solid var(--line2); border-radius: 99px; padding: 6px 12px; font-size: 12.5px; color: var(--mute); }
+.fchip.on { background: rgba(59,130,246,.18); border-color: var(--blue); color: #fff; }
+.search { min-width: 260px; padding-left: 34px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238496B0' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px center; }
+
+.devgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
+.dev { background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line); border-radius: 16px; padding: 12px; cursor: pointer; transition: transform .15s, border-color .15s; position: relative; }
+.dev:hover { transform: translateY(-2px); border-color: #34445E; }
+.dev.off { border-color: rgba(239,68,68,.45); }
+.dev .pic { height: 104px; border-radius: 12px; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 30%, #18243A, #0B111B 75%); margin-bottom: 10px; position: relative; overflow: hidden; }
+.dev .pic::after { content: ""; position: absolute; inset: auto 0 0 0; height: 30%; background: linear-gradient(0deg, rgba(59,130,246,.07), transparent); }
+.dev .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev .meta { display: flex; justify-content: space-between; color: var(--mute); font-size: 12px; margin-top: 2px; gap: 6px; }
+.dev .meta .ip { font-family: ui-monospace, Consolas, monospace; color: #A9C4EA; }
+.dev .st { position: absolute; top: 20px; left: 20px; }
+.dev .strm { position: absolute; top: 20px; right: 20px; font-size: 11px; display: flex; gap: 5px; align-items: center; background: rgba(0,0,0,.45); padding: 2px 8px; border-radius: 99px; }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); font-weight: 650; padding: 8px 10px; border-bottom: 1px solid var(--line2); }
+td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:hover td { background: rgba(255,255,255,.015); }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+.devcell { display: flex; align-items: center; gap: 10px; }
+.devcell .art { background: var(--panel2); border-radius: 9px; padding: 2px; flex: none; }
+
+/* ---------- discovery radar ---------- */
+.radar { position: relative; width: 150px; height: 150px; flex: none; }
+.radar .sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(34,211,238,.45), rgba(34,211,238,0) 70deg, transparent 360deg); animation: spin 3.2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.discgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.disc { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; gap: 12px; }
+.disc .pic { flex: none; width: 76px; height: 64px; border-radius: 10px; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 30%, #18243A, #0B111B 75%); }
+.disc .b { flex: 1; min-width: 0; }
+.disc .b b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.tg { font-size: 10.5px; padding: 1px 7px; border-radius: 6px; background: #17233A; color: #9DB5D8; font-family: ui-monospace, Consolas, monospace; }
+
+/* ---------- escalation ---------- */
+.policy { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+.policy .head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.policy .head b { font-size: 15px; }
+.chain { display: flex; align-items: stretch; gap: 0; overflow-x: auto; padding-bottom: 4px; }
+.lvl { min-width: 190px; background: var(--bg2); border: 1px solid var(--line2); border-radius: 12px; padding: 10px 12px; }
+.lvl .k { font-size: 11px; font-weight: 750; letter-spacing: .8px; color: var(--cyan); }
+.lvl .when { font-size: 13px; margin: 2px 0 6px; }
+.arrow { align-self: center; width: 34px; height: 2px; background: linear-gradient(90deg, var(--line2), var(--cyan)); position: relative; flex: none; }
+.arrow::after { content: ""; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left-color: var(--cyan); }
+.who { display: flex; flex-wrap: wrap; gap: 4px; }
+.who span { font-size: 12px; background: #1A263A; border-radius: 99px; padding: 2px 8px 2px 3px; display: inline-flex; align-items: center; gap: 5px; }
+.who span i { width: 18px; height: 18px; border-radius: 50%; background: linear-gradient(135deg, #1D4ED8, #7C3AED); display: grid; place-items: center; font-style: normal; font-size: 9.5px; font-weight: 700; }
+.chan { display: inline-flex; gap: 4px; margin-top: 6px; }
+.chan em { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 6px; background: rgba(34,197,94,.14); color: #86EFAC; }
+.formgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.formgrid > div { display: flex; flex-direction: column; gap: 5px; }
+.lvledit { display: grid; grid-template-columns: 70px 120px 1fr 150px 32px; gap: 10px; align-items: center; background: var(--bg2); border: 1px solid var(--line2); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.ppl { display: flex; flex-wrap: wrap; gap: 6px; }
+.ppl label { display: inline-flex; align-items: center; gap: 5px; color: var(--text); font-size: 12.5px; background: #15202F; padding: 3px 8px; border-radius: 8px; }
+
+/* ---------- modal / drawer / toast ---------- */
+.scrim { position: fixed; inset: 0; background: rgba(2,5,10,.66); backdrop-filter: blur(3px); z-index: 20; display: flex; align-items: flex-start; justify-content: center; padding-top: 7vh; }
+.modal { width: min(760px, 94vw); max-height: 84vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line2); border-radius: 18px; padding: 20px 22px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.modal h3 { margin: 0 0 14px; font-size: 18px; }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 96vw); background: var(--panel); border-left: 1px solid var(--line2); z-index: 21; overflow-y: auto; box-shadow: -30px 0 80px rgba(0,0,0,.5); animation: slide .2s ease-out; }
+@keyframes slide { from { transform: translateX(40px); opacity: 0; } }
+.drawer .hero { padding: 22px; background: radial-gradient(ellipse at 50% 0%, #1A2A46, var(--panel) 70%); text-align: center; position: relative; }
+.drawer .x { position: absolute; right: 14px; top: 14px; }
+.drawer .sec { padding: 14px 22px; border-top: 1px solid var(--line); }
+.kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 13px; }
+.kv div:nth-child(odd) { color: var(--mute); }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1E293B; border: 1px solid var(--line2); padding: 11px 18px; border-radius: 12px; z-index: 40; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.linkbox { display: flex; gap: 8px; margin: 10px 0; }
+.linkbox input { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.empty { text-align: center; padding: 28px 10px; color: var(--mute); }
+
+/* ---------- login ---------- */
+.login { height: 100vh; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 20%, #0E1F3D, var(--bg) 60%); }
+.login form { width: 380px; background: var(--panel); border: 1px solid var(--line2); border-radius: 20px; padding: 28px; text-align: center; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.login input { width: 100%; margin: 14px 0; }
+
+@media (max-width: 1200px) { .g-hero, .g-2 { grid-template-columns: 1fr; } .g-3 { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 820px) { .shell { grid-template-columns: 1fr; } aside { display: none; } .kpis { grid-template-columns: 1fr 1fr; } .g-3 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<header id="hdr">
-  <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><span class="brand">VIGIL</span><span class="muted" style="color:#E2E8F0">by Pixora</span></div>
-  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-    <span class="chip" id="hdrchip" role="status">Loading…</span>
-    <button id="logout" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)">Sign out</button>
-  </div>
-</header>
-
-<section id="login" class="card" hidden>
+<div id="login" class="login" hidden>
   <form id="loginForm">
-    <label for="tok">Admin token</label>
-    <input id="tok" type="password" autocomplete="current-password" required>
-    <p class="muted" style="font-size:13px">Found in the platform's data folder, file admin-token.txt.</p>
-    <button class="primary" type="submit">Sign in</button>
+    <img src="/icon.svg" width="64" height="64" alt="">
+    <h2 style="margin:10px 0 2px;letter-spacing:3px">VIGIL</h2>
+    <div class="muted">AV fleet command center · Pixora</div>
+    <input id="tok" type="password" placeholder="Admin or personal token" autocomplete="off">
+    <button class="primary" style="width:100%">Sign in</button>
+    <p class="dim" style="margin-top:14px">The admin token is in the platform's data folder (admin-token.txt). Supervisors and managers can use their personal token.</p>
   </form>
-</section>
+</div>
 
-<main id="app" hidden>
-  <div class="kpis">
-    <div class="card kpi"><div class="l">Devices online</div><div class="n" id="kDev">–</div></div>
-    <div class="card kpi"><div class="l">Edges reporting</div><div class="n" id="kEdge">–</div></div>
-    <div class="card kpi"><div class="l">Open alerts</div><div class="n" id="kAl">–</div></div>
-    <div class="card kpi"><div class="l">Control processors</div><div class="n" id="kCtl">–</div></div>
-  </div>
+<div id="app" class="shell" hidden>
+  <aside>
+    <div class="brand"><img src="/icon.svg" width="34" height="34" alt=""><div><b>VIGIL</b><small>by Pixora</small></div></div>
+    <div class="navgroup">Operations · NOC</div>
+    <button class="nav on" data-tab="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Command center</button>
+    <button class="nav" data-tab="alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Alerts<span class="n" id="nAlerts" hidden></span></button>
+    <div class="navgroup">Field service</div>
+    <button class="nav" data-tab="devices"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Devices<span class="n soft" id="nDevices"></span></button>
+    <button class="nav" data-tab="rooms"><svg viewBox="0 0 24 24"><path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-7h6v7"/></svg>Rooms &amp; spaces</button>
+    <div class="navgroup">IT · Network</div>
+    <button class="nav" data-tab="discovery"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18 6"/></svg>Network discovery<span class="n soft" id="nDisc"></span></button>
+    <button class="nav" data-tab="infra"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>Edges &amp; controllers</button>
+    <div class="navgroup">Management</div>
+    <button class="nav" data-tab="reports"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/></svg>Reports &amp; SLA</button>
+    <div class="navgroup">Administration</div>
+    <button class="nav" data-tab="escalation"><svg viewBox="0 0 24 24"><path d="M4 20h4v-6H4zM10 20h4V9h-4zM16 20h4V4h-4z"/></svg>Escalation &amp; alerts</button>
+    <button class="nav" data-tab="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5"/></svg>Team &amp; mobile app</button>
+    <div class="me"><div class="avatar" id="meAv">A</div><div style="min-width:0"><div id="meName" style="font-weight:650">…</div><div class="dim" id="meRole"></div></div>
+      <button class="ghost sm" id="logout" title="Sign out" style="margin-left:auto">⎋</button></div>
+  </aside>
 
-  <section class="card"><h2>Alerts</h2><div class="scroll"><table id="alerts"></table></div></section>
-  <section class="card"><h2>Devices</h2><div class="scroll"><table id="devices"></table></div></section>
-  <section class="card"><h2>Control processors</h2><div class="scroll"><table id="ctls"></table></div></section>
-  <section class="card">
-    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
-      <h2 style="margin:0">Discovered on the network</h2>
-      <div><span class="muted" id="discInfo"></span> <button id="scanNow" class="primary">Scan now</button></div>
+  <div class="main">
+    <div class="statusbar" id="bar">
+      <div class="lvl"><span class="beacon"></span><span id="lvlText">All clear</span></div>
+      <div class="chips"><span class="chip" id="cCrit">0 critical</span><span class="chip" id="cWarn">0 warning</span><span class="chip" id="cAck">0 acknowledged</span></div>
+      <div class="right"><span id="siteName">IPS Lab</span><span id="sync">syncing…</span><span class="clock" id="clock"></span></div>
     </div>
-    <div class="scroll" style="margin-top:10px"><table id="disc"></table></div>
-  </section>
-</main>
-<div class="toast" id="toast" role="status"></div>
+    <div class="content" id="content">
 
+      <!-- ===== COMMAND CENTER ===== -->
+      <section data-view="overview">
+        <div class="pagehead"><div><h1>Command center</h1><p>Live health of every room, device and stream across your sites.</p></div>
+          <div class="tools"><button class="sm" data-go="discovery">Find new devices</button><button class="sm primary" data-go="alerts">Open alerts</button></div></div>
+        <div class="grid g-hero">
+          <div class="panel"><h2>Fleet health</h2>
+            <div class="ringwrap"><div id="ring"></div><div class="ringlegend" id="ringLegend"></div></div>
+          </div>
+          <div class="panel"><h2>Right now</h2><div class="kpis" id="kpis"></div></div>
+        </div>
+        <div class="grid g-2" style="margin-top:16px">
+          <div class="panel"><h2>Live audio &amp; video streams <span class="tools dim" id="streamCount"></span></h2><div class="streams" id="streams"></div></div>
+          <div class="panel"><h2>Needs attention <span class="tools"><button class="sm ghost" data-go="alerts">All alerts →</button></span></h2><div id="topAlerts"></div></div>
+        </div>
+        <div class="grid g-2" style="margin-top:16px">
+          <div class="panel"><h2>Alerts, last 24 hours</h2><div id="timeline"></div></div>
+          <div class="panel"><h2>Devices by type</h2><div id="classes"></div></div>
+        </div>
+        <div class="panel" style="margin-top:16px"><h2>Rooms &amp; spaces <span class="tools"><button class="sm ghost" data-go="rooms">Open rooms →</button></span></h2><div class="rooms" id="roomsMini"></div></div>
+        <div class="grid g-2" style="margin-top:16px">
+          <div class="panel"><h2>Notifications sent</h2><div id="notifFeed"></div></div>
+          <div class="panel"><h2>Site infrastructure</h2><div id="infraMini"></div></div>
+        </div>
+      </section>
+
+      <!-- ===== ALERTS ===== -->
+      <section data-view="alerts" hidden>
+        <div class="pagehead"><div><h1>Alerts</h1><p>Acknowledging an alert stops its escalation. Resolving it tells everyone who was notified.</p></div>
+          <div class="tools"><div class="filters" style="margin:0" id="alertFilter"><button class="fchip on" data-af="active">Active</button><button class="fchip" data-af="all">History</button></div></div></div>
+        <div class="panel"><table id="alertTable"></table></div>
+      </section>
+
+      <!-- ===== DEVICES ===== -->
+      <section data-view="devices" hidden>
+        <div class="pagehead"><div><h1>Devices</h1><p>Every monitored device with its picture, address, room and live state. Click one for details and control.</p></div>
+          <div class="tools"><input class="search" id="dq" placeholder="Search name, IP, room, vendor"><button class="sm" id="viewToggle">List view</button></div></div>
+        <div class="filters" id="classFilter"></div>
+        <div id="devWrap"></div>
+      </section>
+
+      <!-- ===== ROOMS ===== -->
+      <section data-view="rooms" hidden>
+        <div class="pagehead"><div><h1>Rooms &amp; spaces</h1><p>Each room's readiness at a glance. A room turns red when any of its devices is down.</p></div></div>
+        <div class="rooms" id="roomsFull"></div>
+      </section>
+
+      <!-- ===== DISCOVERY ===== -->
+      <section data-view="discovery" hidden>
+        <div class="pagehead"><div><h1>Network discovery</h1><p>The edge scans the site network (ARP, mDNS/Bonjour, SSDP, ONVIF, SNMP, PJLink, HTTP/TLS fingerprints) and suggests a driver.</p></div>
+          <div class="tools"><button class="primary" id="scanNow">Scan now</button></div></div>
+        <div class="panel" style="display:flex;gap:22px;align-items:center;margin-bottom:16px">
+          <div class="radar" id="radar"></div>
+          <div style="flex:1"><div style="font-size:24px;font-weight:700" id="discBig">—</div><div class="muted" id="discInfo"></div>
+            <div class="filters" style="margin:12px 0 0" id="discFilter"><button class="fchip on" data-df="all">All</button><button class="fchip" data-df="new">Ready to add</button><button class="fchip" data-df="mon">Monitored</button><button class="fchip" data-df="unk">Unidentified</button></div></div>
+        </div>
+        <div class="discgrid" id="discGrid"></div>
+      </section>
+
+      <!-- ===== INFRA ===== -->
+      <section data-view="infra" hidden>
+        <div class="pagehead"><div><h1>Edges &amp; controllers</h1><p>The on-site VIGIL edge units and the control processors running the VIGIL agent.</p></div></div>
+        <div class="grid g-2"><div class="panel"><h2>Edge units</h2><div id="edgeList"></div></div><div class="panel"><h2>Control processors</h2><div id="ctlList"></div></div></div>
+      </section>
+
+      <!-- ===== REPORTS ===== -->
+      <section data-view="reports" hidden>
+        <div class="pagehead"><div><h1>Reports &amp; SLA</h1><p>Availability, response times and notification delivery for management.</p></div>
+          <div class="tools"><button class="sm" id="csv">Export alerts (CSV)</button></div></div>
+        <div class="kpis" id="slaKpis" style="grid-template-columns:repeat(4,1fr);margin-bottom:16px"></div>
+        <div class="grid g-2"><div class="panel"><h2>Availability by device type</h2><div id="availClass"></div></div><div class="panel"><h2>Availability by room</h2><div id="availRoom"></div></div></div>
+        <div class="panel" style="margin-top:16px"><h2>Audit trail</h2><div id="audit"></div></div>
+      </section>
+
+      <!-- ===== ESCALATION ===== -->
+      <section data-view="escalation" hidden>
+        <div class="pagehead"><div><h1>Escalation &amp; alerts</h1><p>Who gets told, how, and after how long. Each level fires only while the alert is still unacknowledged.</p></div>
+          <div class="tools"><button class="primary mgr" id="newPolicy">New escalation policy</button></div></div>
+        <div id="policies"></div>
+        <div class="grid g-2" style="margin-top:6px">
+          <div class="panel"><h2>Email (SMTP)</h2>
+            <div class="formgrid">
+              <div><label>Server</label><input id="smHost" placeholder="smtp.office365.com"></div>
+              <div><label>Port</label><input id="smPort" type="number" placeholder="587"></div>
+              <div><label>User name</label><input id="smUser" autocomplete="off"></div>
+              <div><label>Password</label><input id="smPass" type="password" autocomplete="new-password"></div>
+              <div><label>From</label><input id="smFrom" placeholder="VIGIL &lt;vigil@yourcompany.com&gt;"></div>
+              <div><label>Security</label><select id="smSec"><option value="starttls">STARTTLS (587)</option><option value="tls">SSL/TLS (465)</option></select></div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:14px"><button class="primary mgr" id="smSave">Save email settings</button><select id="testWho"></select><button id="smTest">Send test</button></div>
+            <div class="dim" id="smState" style="margin-top:8px"></div>
+          </div>
+          <div class="panel"><h2>Push to the technician app</h2>
+            <p class="muted" style="margin-top:0">Built in, no account needed. Technicians open their sign-in link on the phone, add VIGIL to the home screen and tap <b>Enable notifications</b>. Alerts arrive on the lock screen with an <b>Acknowledge</b> button.</p>
+            <div class="formgrid"><div style="grid-column:1/3"><label>Public address of this platform (used in links inside notifications)</label><input id="pubUrl"></div></div>
+            <div style="margin-top:12px;display:flex;gap:8px"><button class="mgr" id="pubSave">Save address</button></div>
+            <div class="dim" style="margin-top:10px" id="pushInfo"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== TEAM ===== -->
+      <section data-view="team" hidden>
+        <div class="pagehead"><div><h1>Team &amp; mobile app</h1><p>People who receive alerts. Each person signs in to the technician app with their own link.</p></div>
+          <div class="tools"><button class="primary mgr" id="newPerson">Add person</button></div></div>
+        <div class="panel"><table id="peopleTable"></table></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div id="modalRoot"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/devices.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let token = sessionStorage.getItem('vigilToken') || '';
+const S = { tab: 'overview', me: null, status: null, alerts: [], allAlerts: null, devices: [], ctls: [], disc: [], edges: [], stats: null, people: [], policies: [], notif: [], sites: [],
+  classF: 'All', dq: '', list: false, discF: 'all', alertF: 'active' };
+const MANAGER = () => S.me && ['admin', 'manager', 'supervisor'].includes(S.me.role);
 
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(path, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   if (r.status === 401) { showLogin(); throw new Error('signed out'); }
-  const j = await r.json();
+  const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 4000); }
-function showLogin() { $('login').hidden = false; $('app').hidden = true; }
-function ago(t) { if (!t) return 'never'; const s = Math.round((Date.now() - Date.parse(t)) / 1000); return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3800); }
+function ago(t) { if (!t) return 'never'; const s = Math.round((Date.now() - Date.parse(t)) / 1000); return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
+const art = (d, size, online) => VigilArt.deviceArt(d, size, online);
+const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+const devIp = (d) => d.host || (String(d.device_ref || '').startsWith('disc-') ? d.device_ref.slice(5).replace(/-/g, '.') : '');
+const devById = (id) => S.devices.find((d) => d.id === id);
+const pct = (a, b) => b ? Math.round((a / b) * 100) : 0;
 
-function streamDot(d) {
-  const s = d.points && d.points.streamState;
-  if (s === 'live') return '<span class="dot live" aria-hidden="true"></span>Live';
-  if (s === 'down') return '<span class="dot down" aria-hidden="true"></span>Down';
-  if (s === 'idle') return '<span class="dot idle" aria-hidden="true"></span>Idle';
-  if (d.points && d.points.signalPresent === true) return '<span class="dot live" aria-hidden="true"></span>Signal';
-  return '';
+function streamOf(d) {
+  const p = d.points || {};
+  if (p.streamState) return p.streamState;
+  if (p.signalPresent === true) return 'live';
+  if (p.signalPresent === false) return 'down';
+  return null;
 }
 
+// ---------- charts (inline SVG) ----------
+function ring(on, off, unk) {
+  const tot = on + off + unk || 1, R = 62, C = 2 * Math.PI * R;
+  let acc = 0;
+  const seg = (v, col) => { const len = (v / tot) * C; const s = `<circle r="${R}" cx="80" cy="80" fill="none" stroke="${col}" stroke-width="16" stroke-dasharray="${Math.max(0, len - (v ? 2 : 0))} ${C}" stroke-dashoffset="${-acc}" stroke-linecap="butt" transform="rotate(-90 80 80)"/>`; acc += len; return v ? s : ''; };
+  const p = pct(on, on + off + unk);
+  return `<svg width="160" height="160" viewBox="0 0 160 160"><circle r="${R}" cx="80" cy="80" fill="none" stroke="#162133" stroke-width="16"/>
+    ${seg(on, '#22C55E')}${seg(off, '#EF4444')}${seg(unk, '#475569')}
+    <circle r="46" cx="80" cy="80" fill="#0B111B"/>
+    <text x="80" y="80" text-anchor="middle" fill="#E7EEF8" font-size="30" font-weight="700">${p}%</text>
+    <text x="80" y="100" text-anchor="middle" fill="#8496B0" font-size="11" letter-spacing="1">ONLINE</text></svg>`;
+}
+function spark(values, col) {
+  const w = 80, h = 24, mx = Math.max(1, ...values);
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h - (v / mx) * (h - 2) - 1}`).join(' ');
+  return `<svg class="spark" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+}
+function timeline(hours) {
+  const W = 620, H = 170, pad = 26, bw = (W - pad) / 24 - 4;
+  const mx = Math.max(1, ...hours.map((h) => h.critical + h.warning + (h.info || 0)));
+  const nowH = new Date().getHours();
+  let bars = '';
+  hours.forEach((h, i) => {
+    const x = pad + i * ((W - pad) / 24); let y = H - 22;
+    for (const [k, col] of [['info', '#3B82F6'], ['warning', '#F59E0B'], ['critical', '#EF4444']]) {
+      const v = h[k] || 0; if (!v) continue; const bh = (v / mx) * (H - 40);
+      y -= bh; bars += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="2" fill="${col}"><title>${v} ${k}</title></rect>`;
+    }
+    if (!(h.critical + h.warning + (h.info || 0))) bars += `<rect x="${x}" y="${H - 24}" width="${bw}" height="2" rx="1" fill="#1E2A3D"/>`;
+    if (i % 4 === 3) bars += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#5B6B84" font-size="10">${String((nowH - 23 + i + 24) % 24).padStart(2, '0')}:00</text>`;
+  });
+  const grid = [0.5, 1].map((f) => `<line x1="${pad}" x2="${W}" y1="${H - 22 - f * (H - 40)}" y2="${H - 22 - f * (H - 40)}" stroke="#16202F"/><text x="0" y="${H - 18 - f * (H - 40)}" fill="#5B6B84" font-size="10">${Math.round(mx * f)}</text>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}">${grid}${bars}</svg>
+    <div class="dim" style="display:flex;gap:14px;margin-top:4px"><span><i class="sw" style="background:#EF4444"></i> Critical</span><span><i class="sw" style="background:#F59E0B"></i> Warning</span><span><i class="sw" style="background:#3B82F6"></i> Info</span></div>`;
+}
+function hbars(rows, labelKey) {
+  if (!rows.length) return '<div class="empty">No devices yet.</div>';
+  return rows.map((r) => {
+    const t = r.total || 0, on = r.online || 0, off = r.offline || 0, unk = t - on - off;
+    return `<div style="display:grid;grid-template-columns:44px 1fr 140px;gap:10px;align-items:center;margin:8px 0">
+      <div>${art({ class: r[labelKey] }, 40)}</div>
+      <div><div style="display:flex;justify-content:space-between;font-size:13px"><b style="font-weight:600">${esc(r[labelKey])}</b><span class="muted">${on}/${t}</span></div>
+      <div class="meter" style="margin-top:5px;height:7px"><i style="width:${pct(on, t)}%;background:#22C55E"></i><i style="width:${pct(off, t)}%;background:#EF4444"></i><i style="width:${pct(unk, t)}%;background:#475569"></i></div></div>
+      <div style="text-align:right;font-variant-numeric:tabular-nums;font-weight:650">${pct(on, t)}% <span class="dim">available</span></div></div>`;
+  }).join('');
+}
+
+// ---------- renderers ----------
+function renderStatus() {
+  const h = S.status.header;
+  const col = { green: ['#0F5132', '#22C55E'], blue: ['#0E3470', '#3B82F6'], amber: ['#6B4206', '#F59E0B'], red: ['#7F1D1D', '#EF4444'], 'flashing-red': ['#991B1B', '#EF4444'] }[h.level] || ['#0F5132', '#22C55E'];
+  document.documentElement.style.setProperty('--hc', col[0]); document.documentElement.style.setProperty('--hc2', col[1]);
+  $('bar').className = 'statusbar ' + h.level;
+  $('lvlText').textContent = h.label;
+  $('cCrit').textContent = `${h.critical} critical`; $('cWarn').textContent = `${h.warning} warning`; $('cAck').textContent = `${h.acknowledged} acknowledged`;
+  const open = S.alerts.filter((a) => a.status === 'open').length;
+  $('nAlerts').hidden = !open; $('nAlerts').textContent = open;
+  $('nDevices').textContent = S.devices.length || '';
+  $('nDisc').textContent = S.disc.filter((d) => d.driver && !d.adopted).length || '';
+  $('sync').textContent = 'live · ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (S.sites[0]) $('siteName').textContent = S.sites.length > 1 ? `${S.sites.length} sites` : S.sites[0].name;
+}
+
+function renderOverview() {
+  const on = S.devices.filter((d) => d.online === true).length, off = S.devices.filter((d) => d.online === false).length, unk = S.devices.length - on - off;
+  $('ring').innerHTML = ring(on, off, unk);
+  $('ringLegend').innerHTML = `<div><i class="sw" style="background:#22C55E"></i>${on} online</div><div><i class="sw" style="background:#EF4444"></i>${off} offline</div><div><i class="sw" style="background:#475569"></i>${unk} unknown</div>
+    <div class="dim" style="margin-top:12px">${S.devices.length} devices · ${new Set(S.devices.map((d) => d.room || 'Unassigned')).size} rooms</div>`;
+  const st = S.stats || { hours: [], mttaMin: null, mttrMin: null };
+  const crit = st.hours.map((h) => h.critical), warn = st.hours.map((h) => h.warning + h.critical);
+  const live = S.devices.filter((d) => streamOf(d) === 'live').length;
+  const ctlOn = S.ctls.filter((c) => c.connected).length;
+  const edgeLive = S.status.edges.live || 0;
+  const k = (v, l, col, icon, extra = '') => `<div class="kpi"><div class="ic" style="background:${col}22;color:${col}">${icon}</div><div class="v">${v}</div><div class="l">${l}</div>${extra}</div>`;
+  const I = { dev: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/></svg>', bell: '<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/></svg>',
+    clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', wave: '<svg viewBox="0 0 24 24"><path d="M2 12h3l3-7 4 14 3-9 2 2h5"/></svg>',
+    cpu: '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4"/></svg>', edge: '<svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01M11 12h.01"/></svg>' };
+  const openA = S.alerts.filter((a) => a.status === 'open').length;
+  $('kpis').innerHTML =
+    k(`${on}<small>/${S.devices.length}</small>`, 'Devices online', '#22C55E', I.dev) +
+    k(openA, 'Open alerts', openA ? '#EF4444' : '#22C55E', I.bell, st.hours.length ? spark(warn, '#F59E0B') : '') +
+    k(st.mttaMin == null ? '—' : Math.round(st.mttaMin) + '<small> min</small>', 'Time to acknowledge', '#22D3EE', I.clock) +
+    k(`${live}`, 'Live streams', '#8B5CF6', I.wave) +
+    k(`${ctlOn}<small>/${S.ctls.length}</small>`, 'Control processors', '#3B82F6', I.cpu) +
+    k(`${edgeLive}<small>/${S.status.edges.total || 0}</small>`, 'Edge units live', '#22C55E', I.edge);
+
+  // Streams: anything that reports a stream or signal, plus devices that are clearly AV endpoints.
+  const strm = S.devices.filter((d) => streamOf(d));
+  $('streamCount').textContent = strm.length ? `${strm.filter((d) => streamOf(d) === 'live').length} live of ${strm.length}` : '';
+  $('streams').innerHTML = strm.length ? strm.map((d) => { const s = streamOf(d); return `<div class="stream ${s}" data-dev="${esc(d.id)}" style="cursor:pointer">
+      ${art(d, 42)}<div style="flex:1;min-width:0"><b style="display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.name || d.device_ref)}</b>
+      <span class="dim"><span class="livedot ${s}"></span> ${s === 'live' ? 'Live' : s === 'down' ? 'No signal' : 'Idle'}${d.points.streamType ? ' · ' + esc(d.points.streamType) : ''}</span></div>
+      <div class="eq">${[0, 1, 2, 3, 4].map((i) => `<i style="animation-delay:${i * 0.13}s"></i>`).join('')}</div></div>`; }).join('')
+    : `<div class="empty" style="grid-column:1/-1">No streams reported yet. Encoders, decoders, Dante/AES67 and NDI devices, and any input with signal detection on a control processor, show here with a live indicator.</div>`;
+
+  const top = S.alerts.filter((a) => a.status !== 'resolved').slice(0, 6);
+  $('topAlerts').innerHTML = top.length ? top.map(alertRow).join('') : `<div class="empty"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg><br>All clear. Nothing needs attention.</div>`;
+  $('timeline').innerHTML = st.hours.length ? timeline(st.hours) : '<div class="empty">No data yet.</div>';
+  $('classes').innerHTML = hbars((st.classes || []).slice(0, 7), 'class');
+  $('roomsMini').innerHTML = roomTiles(6);
+  $('notifFeed').innerHTML = S.notif.length ? S.notif.slice(0, 7).map((n) => `<div class="alertrow"><div class="avatar" style="width:28px;height:28px;font-size:11px">${initials(n.person)}</div>
+      <div class="t"><b style="font-weight:600">${esc(n.person || n.person_id)} · ${n.channel === 'push' ? 'Push' : 'Email'}${n.level >= 0 ? ' · level ' + (n.level + 1) : ' · resolved notice'}</b><span class="dim">Alert #${n.alert_id} · ${ago(n.time)}${n.detail ? ' · ' + esc(n.detail) : ''}</span></div>
+      <span class="sev ${n.status === 'sent' ? 'ok' : n.status === 'failed' ? 'critical' : 'unknown'}">${esc(n.status)}</span></div>`).join('')
+    : `<div class="empty">No notifications yet. Set up an escalation policy and add your team.</div>`;
+  $('infraMini').innerHTML = infraList(true);
+}
+
+function alertRow(a) {
+  const d = devById(a.device) || { name: a.device ? a.device.split(':').pop() : a.edge_id, class: a.code.startsWith('edge') ? 'VIGIL edge' : a.code.startsWith('agent') ? 'controller' : '' };
+  return `<div class="alertrow"><div class="art">${art(d, 50, d.online)}</div>
+    <div class="t"><b>${esc(d.name || d.device_ref)}</b><span class="muted" style="font-size:13px">${esc(a.message)}</span>
+    <div class="dim">${esc(d.room || '')}${devIp(d) ? ' · ' + esc(devIp(d)) : ''} · ${ago(a.opened_at)}${a.count > 1 ? ' · ×' + a.count : ''}</div></div>
+    <span class="sev ${a.status === 'acknowledged' ? 'acknowledged' : a.severity}">${a.status === 'acknowledged' ? 'ack' : a.severity}</span>
+    ${a.status === 'open' ? `<button class="sm" data-ack="${a.id}">Acknowledge</button>` : ''}</div>`;
+}
+
+function roomsData() {
+  const by = {};
+  for (const d of S.devices) (by[d.room || 'Unassigned'] ||= []).push(d);
+  return Object.entries(by).map(([room, list]) => {
+    const off = list.filter((d) => d.online === false).length, on = list.filter((d) => d.online === true).length;
+    const al = S.alerts.filter((a) => a.status !== 'resolved' && list.some((d) => d.id === a.device));
+    return { room, list, off, on, al, worst: off || al.some((a) => a.severity === 'critical') ? 'bad' : al.length ? 'warn' : 'ok' };
+  }).sort((a, b) => ({ bad: 0, warn: 1, ok: 2 }[a.worst] - { bad: 0, warn: 1, ok: 2 }[b.worst]) || a.room.localeCompare(b.room));
+}
+function roomTiles(limit) {
+  const rs = roomsData().slice(0, limit || 999);
+  if (!rs.length) return '<div class="empty">No rooms yet. Devices are grouped by the room they are assigned to.</div>';
+  return rs.map((r) => `<div class="room ${r.worst}" data-room="${esc(r.room)}">
+    <div class="top"><b>${esc(r.room)}</b><span class="sev ${r.worst === 'bad' ? 'critical' : r.worst === 'warn' ? 'warning' : 'ok'}" style="margin-left:auto">${r.worst === 'bad' ? 'Down' : r.worst === 'warn' ? 'Attention' : 'Ready'}</span></div>
+    <div class="arts">${r.list.slice(0, 7).map((d) => art(d, 44, d.online)).join('')}${r.list.length > 7 ? `<span class="dim" style="align-self:center">+${r.list.length - 7}</span>` : ''}</div>
+    <div class="bar"><i style="width:${pct(r.on, r.list.length)}%;background:#22C55E"></i><i style="width:${pct(r.off, r.list.length)}%;background:#EF4444"></i></div>
+    <div class="dim" style="margin-top:6px">${r.on}/${r.list.length} online${r.al.length ? ` · ${r.al.length} alert${r.al.length > 1 ? 's' : ''}` : ''}</div></div>`).join('');
+}
+
+function renderDevices() {
+  const classes = ['All', ...new Set(S.devices.map((d) => VigilArt.kindOf(d)))];
+  const label = (k) => ({ All: 'All', display: 'Displays', videowall: 'Video walls', projector: 'Projectors', controller: 'Control', videobar: 'Video bars', camera: 'Cameras', ptz: 'PTZ', nvr: 'Recorders', switch: 'Switches', router: 'Routers', ap: 'Wi-Fi', dsp: 'Audio DSP', amp: 'Amplifiers', speaker: 'Speakers', ceilingspk: 'Speakers', microphone: 'Microphones', touchpanel: 'Touch panels', computer: 'Computers', phone: 'Mobile', encoder: 'AV over IP', matrix: 'Switchers', intercom: 'Intercoms', printer: 'Printers', lighting: 'Lighting', edge: 'Edge', unknown: 'Other' }[k] || k);
+  $('classFilter').innerHTML = classes.map((c) => `<button class="fchip ${S.classF === c ? 'on' : ''}" data-cf="${c}">${label(c)} <span class="dim">${c === 'All' ? S.devices.length : S.devices.filter((d) => VigilArt.kindOf(d) === c).length}</span></button>`).join('')
+    + `<span class="dim" style="margin-left:8px"><span class="livedot"></span> online &nbsp; <span class="livedot down"></span> offline</span>`;
+  const q = S.dq.toLowerCase();
+  const list = S.devices.filter((d) => (S.classF === 'All' || VigilArt.kindOf(d) === S.classF) &&
+    (!q || [d.name, d.device_ref, devIp(d), d.room, d.vendor, d.model, d.class].join(' ').toLowerCase().includes(q)))
+    .sort((a, b) => (a.online === false ? 0 : 1) - (b.online === false ? 0 : 1) || String(a.room).localeCompare(String(b.room)) || String(a.name).localeCompare(String(b.name)));
+  if (!list.length) { $('devWrap').innerHTML = '<div class="panel empty">No devices match. Add devices from Network discovery.</div>'; return; }
+  if (S.list) {
+    $('devWrap').innerHTML = `<div class="panel"><table><tr><th>Device</th><th>IP address</th><th>Room</th><th>Status</th><th>Stream</th><th>Last seen</th></tr>${list.map((d) => {
+      const s = streamOf(d);
+      return `<tr data-dev="${esc(d.id)}" style="cursor:pointer"><td><div class="devcell"><div class="art">${art(d, 46)}</div><div><b>${esc(d.name || d.device_ref)}</b><div class="dim">${esc([d.vendor, d.model, d.class].filter(Boolean).join(' · '))}</div></div></div></td>
+        <td class="mono">${esc(devIp(d) || '—')}</td><td>${esc(d.room || '—')}</td><td>${statusSev(d)}</td>
+        <td>${s ? `<span class="livedot ${s}"></span> ${s}` : '<span class="dim">—</span>'}</td><td class="dim">${ago(d.last_seen)}</td></tr>`; }).join('')}</table></div>`;
+  } else {
+    $('devWrap').innerHTML = `<div class="devgrid">${list.map((d) => { const s = streamOf(d); return `<div class="dev ${d.online === false ? 'off' : ''}" data-dev="${esc(d.id)}">
+      <div class="pic">${art(d, 128)}</div><div class="st">${statusSev(d)}</div>
+      ${s ? `<div class="strm"><span class="livedot ${s}"></span>${s === 'live' ? 'LIVE' : s.toUpperCase()}</div>` : ''}
+      <div class="name">${esc(d.name || d.device_ref)}</div>
+      <div class="meta"><span class="ip">${esc(devIp(d) || 'no IP')}</span><span>${esc(d.room || '')}</span></div>
+      <div class="meta"><span>${esc([d.vendor, d.class].filter(Boolean).join(' · '))}</span><span>${ago(d.last_seen)}</span></div></div>`; }).join('')}</div>`;
+  }
+}
+const statusSev = (d) => `<span class="sev ${d.online === true ? 'online' : d.online === false ? 'offline' : 'unknown'}">${d.online === true ? 'Online' : d.online === false ? 'Offline' : 'Unknown'}</span>`;
+
+function renderAlerts() {
+  const rows = S.alertF === 'all' ? (S.allAlerts || []) : S.alerts;
+  $('alertTable').innerHTML = '<tr><th>Severity</th><th>Device</th><th>What happened</th><th>Opened</th><th>Status</th><th>Escalation</th><th></th></tr>' +
+    (rows.length ? rows.map((a) => {
+      const d = devById(a.device) || { name: a.device ? a.device.split(':').pop() : a.edge_id, class: a.code.startsWith('edge') ? 'VIGIL edge' : '' };
+      const sent = S.notif.filter((n) => n.alert_id === a.id && n.status === 'sent');
+      const lvl = sent.length ? Math.max(...sent.map((n) => n.level)) + 1 : 0;
+      return `<tr><td><span class="sev ${a.severity}">${a.severity}</span></td>
+        <td><div class="devcell"><div class="art">${art(d, 44, d.online)}</div><div><b>${esc(d.name || d.device_ref)}</b><div class="dim">${esc(d.room || '')}${devIp(d) ? ' · ' + esc(devIp(d)) : ''}</div></div></div></td>
+        <td>${esc(a.message)}${a.count > 1 ? ` <span class="dim">×${a.count}</span>` : ''}<div class="dim mono">${esc(a.code)}</div></td>
+        <td class="dim">${ago(a.opened_at)}</td>
+        <td><span class="sev ${a.status}">${a.status}</span>${a.acked_by ? `<div class="dim">by ${esc(a.acked_by)}</div>` : ''}</td>
+        <td>${lvl ? `<button class="sm ghost" data-trail="${a.id}">Level ${lvl} · ${sent.length} sent</button>` : '<span class="dim">—</span>'}</td>
+        <td style="white-space:nowrap">${a.status === 'open' ? `<button class="sm" data-ack="${a.id}">Acknowledge</button> ` : ''}${a.status !== 'resolved' ? `<button class="sm" data-res="${a.id}">Resolve</button>` : ''}</td></tr>`;
+    }).join('') : '<tr><td colspan="7" class="empty">Nothing here.</td></tr>');
+}
+
+function renderDiscovery() {
+  const d = S.disc;
+  const ready = d.filter((x) => x.driver && !x.adopted).length;
+  $('discBig').textContent = `${d.length} devices found`;
+  const last = d.reduce((m, x) => (x.lastSeen > m ? x.lastSeen : m), '');
+  $('discInfo').textContent = d.length ? `${ready} ready to add · ${d.filter((x) => x.adopted).length} monitored · last scan ${ago(last)}` : 'No scan results yet. The edge scans 15 seconds after it starts, then every 30 minutes.';
+  // Radar: each found device is a blip; angle from its address, distance from how well it is identified.
+  const blips = d.map((x) => {
+    const n = Number(String(x.ip).split('.').pop()) || 1, a = (n * 137.5) % 360 * Math.PI / 180;
+    const r = x.adopted ? 24 : x.driver ? 44 : 62;
+    const col = x.adopted ? '#22C55E' : x.driver ? '#22D3EE' : '#64748B';
+    return `<circle cx="${75 + Math.cos(a) * r}" cy="${75 + Math.sin(a) * r}" r="3.6" fill="${col}"><title>${esc(x.ip)}</title></circle>`;
+  }).join('');
+  $('radar').innerHTML = `<svg width="150" height="150" viewBox="0 0 150 150" style="position:absolute;inset:0"><circle cx="75" cy="75" r="72" fill="#08121F" stroke="#16304D"/>
+    <circle cx="75" cy="75" r="48" fill="none" stroke="#16304D"/><circle cx="75" cy="75" r="24" fill="none" stroke="#16304D"/><path d="M3 75h144M75 3v144" stroke="#122842"/>${blips}<circle cx="75" cy="75" r="4" fill="#22D3EE"/></svg><div class="sweep"></div>`;
+  const rank = (x) => (x.driver && !x.adopted ? 0 : x.adopted ? 1 : x.kind && !x.kind.startsWith('Unknown') ? 2 : 3);
+  const list = d.filter((x) => S.discF === 'all' || (S.discF === 'new' && x.driver && !x.adopted) || (S.discF === 'mon' && x.adopted) || (S.discF === 'unk' && (!x.kind || x.kind.startsWith('Unknown'))))
+    .sort((a, b) => rank(a) - rank(b) || a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+  $('discGrid').innerHTML = list.map((x) => {
+    const title = x.name || x.hostname || x.kind || x.ip;
+    const vm = [x.vendor, x.model].filter(Boolean).join(' ');
+    const look = { class: x.kind, vendor: x.vendor, model: x.model, name: x.name || x.hostname };
+    let act = '<span class="dim">No driver yet</span>';
+    if (x.adopted) act = '<span class="sev ok">Monitored</span>';
+    else if (x.driver) act = `<button class="sm primary" data-add='${esc(JSON.stringify({ edge: x.edge, ip: x.ip, name: title, driver: x.driver }))}'>Add to VIGIL</button>`;
+    return `<div class="disc"><div class="pic">${art(look, 70)}</div><div class="b">
+      <b>${esc(title)}</b><div class="mono" style="color:#A9C4EA">${esc(x.ip)}<span class="dim"> ${esc(x.mac || '')}</span></div>
+      <div class="dim">${esc(x.kind || 'Unknown')}${vm ? ' · ' + esc(vm) : ''}</div>
+      <div class="tags">${(x.openPorts || []).slice(0, 8).map((p) => `<span class="tg">${esc(p)}</span>`).join('')}${(x.services || []).slice(0, 4).map((p) => `<span class="tg" style="color:#C4B5FD">${esc(p)}</span>`).join('')}</div>
+      <div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span class="dim">via ${esc((x.sources || []).join(', '))}</span>${act}</div></div></div>`;
+  }).join('') || '<div class="empty panel" style="grid-column:1/-1">Nothing in this view.</div>';
+}
+
+function infraList(compact) {
+  const edges = S.edges.map((e) => {
+    const live = e.last_seen && Date.now() - Date.parse(e.last_seen) < 5 * 60_000;
+    return `<div class="alertrow"><div class="art">${art('edge', 48, !!live)}</div><div class="t"><b>${esc(e.id)}</b><span class="dim">Site ${esc(e.site_id)} · v${esc(e.version || '?')} · seen ${ago(e.last_seen)}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Live' : 'Silent'}</span></div>`;
+  });
+  const ctls = S.ctls.map((c) => {
+    const h = c.health || {};
+    return `<div class="alertrow"><div class="art">${art('controller', 48, c.connected)}</div><div class="t"><b>${esc(c.agent)}</b><span class="dim">${esc([h.model, h.firmware, h.cpuLoad && 'CPU ' + h.cpuLoad].filter(Boolean).join(' · ') || 'via ' + c.edge_id)} · ${ago(c.last_seen)}</span></div><span class="sev ${c.connected ? 'ok' : 'critical'}">${c.connected ? 'Connected' : 'Disconnected'}</span></div>`;
+  });
+  if (compact) return [...edges, ...ctls].join('') || '<div class="empty">No edge has reported yet.</div>';
+  $('edgeList').innerHTML = edges.join('') || '<div class="empty">No edges.</div>';
+  $('ctlList').innerHTML = ctls.join('') || '<div class="empty">No control processor has connected yet. Load the VIGIL agent on the processor (Crestron, Q-SYS, Extron, AMX, Control4, RTI).</div>';
+}
+
+function renderReports() {
+  const st = S.stats || {};
+  const tot = S.devices.length, on = S.devices.filter((d) => d.online === true).length;
+  const sent = (st.notifications24h || []).filter((n) => n.status === 'sent').reduce((s, n) => s + n.n, 0);
+  const failed = (st.notifications24h || []).filter((n) => n.status === 'failed').reduce((s, n) => s + n.n, 0);
+  const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  $('slaKpis').innerHTML = k(`${pct(on, tot)}%`, 'Fleet availability now') + k(st.mttaMin == null ? '—' : Math.round(st.mttaMin) + '<small> min</small>', 'Mean time to acknowledge (30 d)')
+    + k(st.mttrMin == null ? '—' : Math.round(st.mttrMin) + '<small> min</small>', 'Mean time to resolve (30 d)') + k(`${sent}<small>${failed ? ' · ' + failed + ' failed' : ''}</small>`, 'Notifications delivered (24 h)');
+  $('availClass').innerHTML = hbars(st.classes || [], 'class');
+  $('availRoom').innerHTML = hbars((st.rooms || []).map((r) => ({ ...r, class: r.room })), 'class');
+}
+
+function renderPolicies() {
+  const pname = (id) => (S.people.find((p) => p.id === id) || { name: id }).name;
+  const site = (id) => id ? ((S.sites.find((s) => s.id === id) || { name: id }).name) : 'All sites';
+  $('policies').innerHTML = S.policies.length ? S.policies.map((p) => `<div class="policy"><div class="head">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${p.enabled ? '#22D3EE' : '#5B6B84'}" stroke-width="2"><path d="M4 20h4v-6H4zM10 20h4V9h-4zM16 20h4V4h-4z"/></svg>
+      <b>${esc(p.name)}</b><span class="sev ${p.severity === 'critical' ? 'critical' : p.severity === 'warning' ? 'warning' : 'info'}">${p.severity === 'any' ? 'warning + critical' : esc(p.severity)}</span>
+      <span class="dim">${esc(site(p.site_id))}${p.notify_resolved ? ' · tells everyone when resolved' : ''}</span>
+      ${p.enabled ? '' : '<span class="sev unknown">paused</span>'}
+      <span style="margin-left:auto;display:flex;gap:6px" class="mgr"><button class="sm" data-pedit="${p.id}">Edit</button><button class="sm danger" data-pdel="${p.id}">Delete</button></span></div>
+      <div class="chain">${p.steps.map((st, i) => `${i ? '<div class="arrow"></div>' : ''}<div class="lvl"><div class="k">LEVEL ${i + 1}</div><div class="when">${st.afterMin ? `after <b>${st.afterMin} min</b> unacknowledged` : '<b>immediately</b>'}</div>
+        <div class="who">${st.people.map((id) => `<span><i>${initials(pname(id))}</i>${esc(pname(id))}</span>`).join('') || '<span class="dim">nobody</span>'}</div>
+        <div class="chan">${st.channels.map((c) => `<em>${c === 'push' ? 'Push' : 'Email'}</em>`).join('')}</div></div>`).join('')}</div></div>`).join('')
+    : `<div class="panel empty">No escalation policy yet. Create one: for example, critical alerts go to the on-call technician immediately, to the supervisor after 15 minutes, and to the operations manager after 45.</div>`;
+  const opts = S.people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.email ? '' : ' (no email)'}</option>`).join('');
+  $('testWho').innerHTML = opts || '<option value="">Add a person first</option>';
+}
+
+function renderTeam() {
+  $('peopleTable').innerHTML = '<tr><th>Person</th><th>Role</th><th>Department</th><th>Email</th><th>App</th><th></th></tr>' + (S.people.length ? S.people.map((p) => `<tr>
+    <td><div class="devcell"><div class="avatar">${initials(p.name)}</div><div><b>${esc(p.name)}</b><div class="dim mono">${esc(p.id)}</div></div></div></td>
+    <td>${esc(p.role)}</td><td>${esc(p.department || '—')}</td><td>${esc(p.email || '—')}</td>
+    <td>${p.phones ? `<span class="sev ok">${p.phones} phone${p.phones > 1 ? 's' : ''}</span>` : '<span class="sev unknown">not set up</span>'}${p.active ? '' : ' <span class="sev unknown">disabled</span>'}</td>
+    <td style="white-space:nowrap" class="mgr"><button class="sm" data-plink="${esc(p.id)}">New sign-in link</button> <button class="sm" data-ptoggle="${esc(p.id)}" data-active="${p.active}">${p.active ? 'Disable' : 'Enable'}</button> <button class="sm danger" data-pdelp="${esc(p.id)}">Remove</button></td></tr>`).join('')
+    : '<tr><td colspan="6" class="empty">No one yet. Add your technicians, supervisors and managers.</td></tr>');
+}
+
+async function loadSettings() {
+  try {
+    const s = await api('GET', '/api/settings/notifications');
+    const sm = s.smtp || {};
+    $('smHost').value = sm.host || ''; $('smPort').value = sm.port || ''; $('smUser').value = sm.user || ''; $('smPass').value = sm.pass || ''; $('smFrom').value = sm.from || '';
+    $('smSec').value = sm.port === 465 ? 'tls' : 'starttls';
+    $('smState').textContent = sm.host ? `Email is set up through ${sm.host}.` : 'Email is not set up yet. Push notifications work without it.';
+    $('pubUrl').value = s.publicUrl; $('pubUrl').placeholder = (s.seenUrl || location.origin) + '  (detected automatically; leave empty)';
+    $('pushInfo').textContent = `Push key ${s.vapidPublicKey.slice(0, 18)}… · generated on this platform. ${S.people.reduce((n, p) => n + (p.phones || 0), 0)} phone(s) registered.`;
+  } catch (e) { /* technicians cannot read settings */ }
+}
+
+function renderAll() {
+  renderStatus();
+  const t = S.tab;
+  if (t === 'overview') renderOverview();
+  if (t === 'alerts') renderAlerts();
+  if (t === 'devices') renderDevices();
+  if (t === 'rooms') $('roomsFull').innerHTML = roomTiles();
+  if (t === 'discovery') renderDiscovery();
+  if (t === 'infra') infraList(false);
+  if (t === 'reports') renderReports();
+  if (t === 'escalation') renderPolicies();
+  if (t === 'team') renderTeam();
+  document.querySelectorAll('.mgr').forEach((el) => { el.style.display = MANAGER() ? '' : 'none'; });
+}
+
+let busy = false;
 async function refresh() {
+  if (busy) return; busy = true;
   try {
-    const [st, alerts, devices, ctls, disc] = await Promise.all([api('GET', '/api/status'), api('GET', '/api/alerts'), api('GET', '/api/devices'), api('GET', '/api/controllers'), api('GET', '/api/discovery')]);
-    window.__edges = [...new Set(disc.map((d) => d.edge))];
-    const last = disc.reduce((m, d) => (d.lastSeen > m ? d.lastSeen : m), '');
-    $('discInfo').textContent = disc.length ? `${disc.length} devices · last scan ${ago(last)}` : 'No scan results yet (the edge scans 15 s after it starts)';
-    const rank = (d) => (d.driver && !d.adopted ? 0 : d.kind && !d.kind.startsWith('Unknown') ? 1 : 2);
-    disc.sort((a, b) => rank(a) - rank(b));
-    $('disc').innerHTML = '<tr><th>Address</th><th>Device</th><th>Type</th><th>Open ports · services</th><th>Found by</th><th>VIGIL</th></tr>' +
-      (disc.length ? disc.map((d) => {
-        const title = d.name || d.hostname || d.ip;
-        const vm = [d.vendor, d.model].filter(Boolean).join(' ');
-        const extra = [d.details && d.details.httpTitle, d.details && d.details.sysDescr, d.details && d.details.tlsOrg].filter(Boolean)[0] || '';
-        let action = '<span class="muted">No driver yet</span>';
-        if (d.adopted) action = '<span class="pill ok">Monitored</span>';
-        else if (d.driver) action = `<button class="primary" data-add='${esc(JSON.stringify({ edge: d.edge, ip: d.ip, name: title, driver: d.driver, kind: d.kind }))}'>Add to VIGIL</button><div class="pts">${esc(d.driver)}</div>`;
-        return `<tr><td><strong>${esc(d.ip)}</strong><div class="pts">${esc(d.mac || '')}</div></td>
-          <td><strong>${esc(title)}</strong><div class="pts">${esc(vm)}${extra ? ' · ' + esc(String(extra).slice(0, 70)) : ''}</div></td>
-          <td>${esc(d.kind)}</td>
-          <td class="pts">${esc((d.openPorts || []).join(', '))}${(d.services || []).length ? '<br>' + esc(d.services.join(', ')) : ''}</td>
-          <td class="pts">${esc((d.sources || []).join(', '))}</td><td>${action}</td></tr>`;
-      }).join('') : '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>');
-    const h = st.header;
-    $('hdr').className = h.level;
-    $('hdrchip').textContent = `${h.label} · ${h.critical} critical · ${h.warning} warning · ${h.info} info`;
-    $('kDev').textContent = `${st.devices.online || 0} of ${st.devices.total || 0}`;
-    $('kEdge').textContent = `${st.edges.live || 0} of ${st.edges.total || 0}`;
-    $('kAl').textContent = alerts.length;
-    $('kCtl').textContent = `${ctls.filter((c) => c.connected).length} of ${ctls.length}`;
-
-    $('alerts').innerHTML = '<tr><th>Severity</th><th>Device</th><th>What happened</th><th>Since</th><th>Status</th><th></th></tr>' +
-      (alerts.length ? alerts.map((a) => `<tr><td><span class="pill ${esc(a.severity)}">${esc(a.severity)}</span></td>
-        <td>${esc(a.device || a.edge_id)}</td><td>${esc(a.message)}${a.count > 1 ? ` <span class="muted">(×${a.count})</span>` : ''}</td>
-        <td>${esc(ago(a.opened_at))}</td><td>${esc(a.status)}</td>
-        <td>${a.status === 'open' ? `<button data-ack="${a.id}">Acknowledge</button>` : ''}<button data-res="${a.id}">Resolve</button></td></tr>`).join('')
-        : '<tr><td colspan="6" class="muted">Nothing open.</td></tr>');
-
-    $('devices').innerHTML = '<tr><th>Status</th><th>Device</th><th>Room</th><th>Type</th><th>Stream</th><th>Data</th><th>Control</th></tr>' +
-      devices.map((d) => {
-        const pill = d.online === true ? '<span class="pill ok">Online</span>' : d.online === false ? '<span class="pill critical">Offline</span>' : '<span class="pill unknown">Unknown</span>';
-        const pts = Object.entries(d.points || {}).filter(([k]) => k !== 'online').map(([k, v]) => `${esc(k)}: ${esc(v)}`).join(' · ');
-        const ref = d.device_ref;
-        return `<tr><td>${pill}</td><td><strong>${esc(d.name || ref)}</strong><div class="pts">${esc(d.vendor)} ${esc(d.model)} · ${esc(d.edge_id)}</div></td>
-          <td>${esc(d.room)}</td><td>${esc(d.class)}</td><td>${streamDot(d)}</td><td class="pts">${pts}</td>
-          <td><button data-cmd="power.on" data-edge="${esc(d.edge_id)}" data-dev="${esc(ref)}">On</button><button data-cmd="power.off" data-edge="${esc(d.edge_id)}" data-dev="${esc(ref)}">Off</button></td></tr>`;
-      }).join('');
-
-    $('ctls').innerHTML = '<tr><th>Status</th><th>Processor</th><th>Edge</th><th>Health</th><th>Last seen</th></tr>' +
-      (ctls.length ? ctls.map((c) => `<tr><td>${c.connected ? '<span class="pill ok">Connected</span>' : '<span class="pill critical">Disconnected</span>'}</td>
-        <td><strong>${esc(c.agent)}</strong></td><td>${esc(c.edge_id)}</td>
-        <td class="pts">${Object.entries(c.health || {}).map(([k, v]) => `${esc(k)}: ${esc(String(v).slice(0, 60))}`).join(' · ')}</td>
-        <td>${esc(ago(c.last_seen))}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">No control processor has connected yet.</td></tr>');
+    const g = (p) => api('GET', p).catch(() => []);
+    const [status, alerts, devices, ctls, disc, edges, stats, people, policies, notif, sites] = await Promise.all([
+      api('GET', '/api/status'), g('/api/alerts'), g('/api/devices'), g('/api/controllers'), g('/api/discovery'), g('/api/edges'), api('GET', '/api/stats').catch(() => null),
+      g('/api/people'), g('/api/policies'), g('/api/notifications'), g('/api/sites')]);
+    Object.assign(S, { status, alerts, devices, ctls, disc, edges, stats, people, policies, notif, sites });
+    if (S.tab === 'alerts' && S.alertF === 'all') S.allAlerts = await api('GET', '/api/alerts?status=all');
+    renderAll();
   } catch (e) { if (e.message !== 'signed out') console.error(e); }
+  finally { busy = false; }
 }
 
-document.addEventListener('click', async (ev) => {
-  const b = ev.target.closest('button'); if (!b) return;
+// ---------- modals ----------
+function modal(html, onMount) {
+  $('modalRoot').innerHTML = `<div class="scrim" id="scrim"><div class="modal">${html}</div></div>`;
+  $('scrim').addEventListener('click', (e) => { if (e.target.id === 'scrim' || e.target.dataset.close !== undefined) closeModal(); });
+  onMount && onMount();
+}
+const closeModal = () => { $('modalRoot').innerHTML = ''; };
+
+function policyEditor(p) {
+  p = p || { name: '', severity: 'critical', site_id: null, notify_resolved: true, enabled: true, steps: [{ afterMin: 0, people: [], channels: ['push', 'email'] }, { afterMin: 15, people: [], channels: ['push', 'email'] }] };
+  const steps = JSON.parse(JSON.stringify(p.steps));
+  const draw = () => {
+    $('lvls').innerHTML = steps.map((st, i) => `<div class="lvledit"><b style="color:var(--cyan)">Level ${i + 1}</b>
+      <div><label>After (min)</label><input type="number" min="0" value="${st.afterMin}" data-i="${i}" data-k="afterMin" style="width:100%"></div>
+      <div class="ppl">${S.people.map((pp) => `<label><input type="checkbox" data-i="${i}" data-person="${esc(pp.id)}" ${st.people.includes(pp.id) ? 'checked' : ''}>${esc(pp.name)}</label>`).join('') || '<span class="dim">Add people in Team first</span>'}</div>
+      <div class="ppl"><label><input type="checkbox" data-i="${i}" data-ch="push" ${st.channels.includes('push') ? 'checked' : ''}>Push</label><label><input type="checkbox" data-i="${i}" data-ch="email" ${st.channels.includes('email') ? 'checked' : ''}>Email</label></div>
+      <button class="sm ghost" data-rm="${i}" title="Remove level" ${steps.length < 2 ? 'disabled' : ''}>✕</button></div>`).join('');
+  };
+  modal(`<h3>${p.id ? 'Edit' : 'New'} escalation policy</h3>
+    <div class="formgrid"><div><label>Name</label><input id="pName" value="${esc(p.name)}" placeholder="Critical AV, control room"></div>
+    <div><label>Alerts it applies to</label><select id="pSev"><option value="critical">Critical only</option><option value="warning">Warning only</option><option value="any">Warning and critical</option></select></div>
+    <div><label>Site</label><select id="pSite"><option value="">All sites</option>${S.sites.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></div>
+    <div style="justify-content:flex-end"><label style="color:var(--text);display:flex;gap:8px;align-items:center"><input type="checkbox" id="pRes" ${p.notify_resolved ? 'checked' : ''}> Tell everyone notified when it is resolved</label>
+    <label style="color:var(--text);display:flex;gap:8px;align-items:center"><input type="checkbox" id="pOn" ${p.enabled ? 'checked' : ''}> Active</label></div></div>
+    <h4 style="margin:18px 0 8px">Levels <span class="dim">· each fires only if nobody has acknowledged yet</span></h4>
+    <div id="lvls"></div><button class="sm" id="addLvl">+ Add level</button>
+    <div class="actions"><button data-close>Cancel</button><button class="primary" id="pSave">Save policy</button></div>`, () => {
+    $('pSev').value = p.severity; $('pSite').value = p.site_id || '';
+    draw();
+    $('lvls').addEventListener('input', (e) => {
+      const t = e.target, i = Number(t.dataset.i); if (Number.isNaN(i)) return;
+      if (t.dataset.k) steps[i].afterMin = Number(t.value) || 0;
+      if (t.dataset.person) steps[i].people = t.checked ? [...new Set([...steps[i].people, t.dataset.person])] : steps[i].people.filter((x) => x !== t.dataset.person);
+      if (t.dataset.ch) steps[i].channels = t.checked ? [...new Set([...steps[i].channels, t.dataset.ch])] : steps[i].channels.filter((x) => x !== t.dataset.ch);
+    });
+    $('lvls').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { steps.splice(Number(b.dataset.rm), 1); draw(); } });
+    $('addLvl').onclick = () => { const last = steps[steps.length - 1]; steps.push({ afterMin: (last ? last.afterMin : 0) + 15, people: [], channels: ['push', 'email'] }); draw(); };
+    $('pSave').onclick = async () => {
+      const body = { name: $('pName').value.trim(), severity: $('pSev').value, site_id: $('pSite').value || null, notify_resolved: $('pRes').checked, enabled: $('pOn').checked, steps };
+      if (!body.name) return toast('Give the policy a name');
+      if (steps.some((s) => !s.people.length || !s.channels.length)) return toast('Every level needs at least one person and one channel');
+      try { await api(p.id ? 'PUT' : 'POST', p.id ? `/api/policies/${p.id}` : '/api/policies', body); closeModal(); toast('Policy saved'); refresh(); } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function showLink(person, tok) {
+  const link = `${($('pubUrl').value || location.origin).replace(/\/+$/, '')}/tech#t=${encodeURIComponent(tok)}`;
+  modal(`<h3>Sign-in link for ${esc(person)}</h3>
+    <p class="muted">Send this link to ${esc(person)}'s phone (WhatsApp, Teams or email). It signs them in to the VIGIL technician app. It is shown only once; you can make a new one at any time, which also signs out the old phone.</p>
+    <div class="linkbox"><input id="lnk" readonly value="${esc(link)}"><button class="primary" id="cp">Copy</button></div>
+    <ol class="muted" style="line-height:1.8"><li>Open the link on the phone.</li><li>iPhone: Share → <b>Add to Home Screen</b>, then open VIGIL from the home screen. Android: menu → <b>Install app</b>.</li><li>Go to <b>Me</b> → <b>Enable notifications</b>.</li></ol>
+    <div class="actions"><button class="primary" data-close>Done</button></div>`, () => {
+    $('cp').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { $('lnk').select(); document.execCommand('copy'); toast('Link copied'); } };
+  });
+}
+
+function personEditor() {
+  modal(`<h3>Add person</h3><div class="formgrid">
+    <div><label>Full name</label><input id="nName" placeholder="Omar Haddad"></div>
+    <div><label>Role</label><select id="nRole"><option value="technician">Technician</option><option value="supervisor">Supervisor</option><option value="manager">Manager</option><option value="noc">NOC operator</option><option value="admin">Administrator</option></select></div>
+    <div><label>Department</label><input id="nDept" placeholder="Field service, IT, Facilities…"></div>
+    <div><label>Email</label><input id="nMail" type="email" placeholder="omar@company.com"></div>
+    <div><label>Mobile (optional)</label><input id="nPhone"></div></div>
+    <p class="dim">Supervisors, managers and administrators can change escalation policies and the team. Technicians and NOC operators can acknowledge, resolve and control devices.</p>
+    <div class="actions"><button data-close>Cancel</button><button class="primary" id="nSave">Add and create sign-in link</button></div>`, () => {
+    $('nSave').onclick = async () => {
+      const b = { name: $('nName').value.trim(), role: $('nRole').value, department: $('nDept').value.trim() || null, email: $('nMail').value.trim() || null, phone: $('nPhone').value.trim() || null };
+      if (!b.name) return toast('Name is required');
+      try { const r = await api('POST', '/api/people', b); await refresh(); showLink(b.name, r.token); } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+async function deviceDrawer(id) {
+  const d = devById(id); if (!d) return;
+  const s = streamOf(d);
+  const pts = Object.entries(d.points || {});
+  const al = S.alerts.filter((a) => a.device === id);
+  const canPower = ['display', 'projector', 'videowall'].includes(VigilArt.kindOf(d)) && d.source === 'driver';
+  $('modalRoot').innerHTML = `<div class="scrim" id="scrim" style="padding:0;justify-content:flex-end"></div><div class="drawer">
+    <div class="hero"><button class="sm ghost x" data-close>✕</button>${art(d, 220)}<h2 style="margin:6px 0 2px">${esc(d.name || d.device_ref)}</h2>
+      <div class="mono" style="color:#A9C4EA">${esc(devIp(d) || 'no IP')}</div><div style="margin-top:8px;display:flex;gap:6px;justify-content:center">${statusSev(d)}${s ? `<span class="sev ${s === 'live' ? 'ok' : s === 'down' ? 'critical' : 'unknown'}"><span class="livedot ${s}"></span> stream ${s}</span>` : ''}</div></div>
+    ${canPower ? `<div class="sec" style="display:flex;gap:8px"><button class="primary" data-cmd="power.on" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power on</button><button data-cmd="power.off" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power off</button></div>` : ''}
+    <div class="sec"><div class="kv"><div>Room</div><div>${esc(d.room || '—')}</div><div>Type</div><div>${esc(d.class || '—')}</div><div>Make</div><div>${esc([d.vendor, d.model].filter(Boolean).join(' ') || '—')}</div>
+      <div>Driver</div><div class="mono">${esc(d.driver || d.source)}</div><div>Edge</div><div class="mono">${esc(d.edge_id)}</div><div>Last seen</div><div>${ago(d.last_seen)}</div></div></div>
+    <div class="sec"><h4 style="margin:0 0 8px">Live data</h4><div class="kv">${pts.length ? pts.map(([k, v]) => `<div>${esc(k)}</div><div class="mono">${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('') : '<div class="dim">Nothing reported yet.</div><div></div>'}</div></div>
+    <div class="sec"><h4 style="margin:0 0 8px">Open alerts</h4>${al.length ? al.map(alertRow).join('') : '<div class="dim">None.</div>'}</div>
+    <div class="sec"><h4 style="margin:0 0 8px">Recent history</h4><div id="hist" class="dim">Loading…</div></div></div>`;
+  $('scrim').onclick = closeModal;
+  document.querySelector('.drawer [data-close]').onclick = closeModal;
   try {
-    if (b.dataset.ack) { await api('POST', `/api/alerts/${b.dataset.ack}/ack`); refresh(); }
-    if (b.dataset.res) { await api('POST', `/api/alerts/${b.dataset.res}/resolve`); refresh(); }
-    if (b.id === 'scanNow') {
-      for (const e of (window.__edges && window.__edges.length ? window.__edges : ['edge-lab-01'])) await api('POST', '/api/commands', { edge: e, device: 'edge', action: 'discovery.scan' });
-      toast('Scan started: results appear in about a minute.');
+    const h = await api('GET', `/api/devices/${encodeURIComponent(id)}/history?limit=25`);
+    $('hist').innerHTML = h.length ? h.map((r) => `<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)"><span style="width:90px;flex:none">${ago(r.time)}</span><span class="mono" style="color:var(--text)">${esc(r.kind)}</span><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(JSON.stringify(r.body.points || r.body.message || r.body.code || ''))}</span></div>`).join('') : 'No history yet.';
+  } catch { $('hist').textContent = 'Could not load history.'; }
+}
+
+async function trail(alertId) {
+  const rows = await api('GET', `/api/notifications?alert=${alertId}`);
+  modal(`<h3>Escalation trail · alert #${alertId}</h3><table><tr><th>When</th><th>Level</th><th>Person</th><th>Channel</th><th>Result</th></tr>${rows.map((n) => `<tr><td class="dim">${new Date(n.time).toLocaleString()}</td><td>${n.level >= 0 ? n.level + 1 : 'resolved'}</td><td>${esc(n.person || n.person_id)}</td><td>${n.channel}</td><td><span class="sev ${n.status === 'sent' ? 'ok' : n.status === 'failed' ? 'critical' : 'unknown'}">${esc(n.status)}</span> <span class="dim">${esc(n.detail || '')}</span></td></tr>`).join('')}</table><div class="actions"><button class="primary" data-close>Close</button></div>`);
+}
+
+async function runCommand(edge, device, action, args, label) {
+  const q = await api('POST', '/api/commands', { edge, device, action, args });
+  toast(`${label}…`);
+  for (let i = 0; i < 25; i++) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    const c = await api('GET', `/api/commands/${q.id}`);
+    if (c.status === 'ok') { toast(`${label}: done`); refresh(); return true; }
+    if (c.status === 'failed' || c.status === 'expired') { toast(`${label}: ${c.result || c.status}`); return false; }
+  }
+  toast('No answer from the edge yet; check that it is online.');
+}
+
+// ---------- events ----------
+document.addEventListener('click', async (ev) => {
+  const t = ev.target.closest('[data-tab],[data-go],[data-ack],[data-res],[data-dev],[data-room],[data-cf],[data-df],[data-af],[data-add],[data-cmd],[data-trail],[data-pedit],[data-pdel],[data-plink],[data-ptoggle],[data-pdelp],button');
+  if (!t) return;
+  try {
+    if (t.dataset.tab || t.dataset.go) {
+      S.tab = t.dataset.tab || t.dataset.go;
+      document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('on', n.dataset.tab === S.tab));
+      document.querySelectorAll('[data-view]').forEach((v) => v.hidden = v.dataset.view !== S.tab);
+      $('content').scrollTop = 0;
+      if (S.tab === 'escalation') loadSettings();
+      if (S.tab === 'reports') api('GET', '/api/audit').then((a) => { $('audit').innerHTML = `<table><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr>${a.slice(0, 40).map((r) => `<tr><td class="dim">${ago(r.time)}</td><td>${esc(r.actor)}</td><td class="mono">${esc(r.action)}</td><td class="mono dim" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.detail)}</td></tr>`).join('')}</table>`; }).catch(() => { $('audit').innerHTML = '<div class="dim">Supervisors and above can see the audit trail.</div>'; });
+      if (S.tab === 'alerts' && S.alertF === 'all') S.allAlerts = await api('GET', '/api/alerts?status=all');
+      renderAll(); return;
+    }
+    if (t.dataset.ack) { await api('POST', `/api/alerts/${t.dataset.ack}/ack`); toast('Acknowledged: escalation stopped'); return refresh(); }
+    if (t.dataset.res) { await api('POST', `/api/alerts/${t.dataset.res}/resolve`); toast('Resolved'); return refresh(); }
+    if (t.dataset.trail) return trail(t.dataset.trail);
+    if (t.dataset.cmd) return runCommand(t.dataset.edge, t.dataset.dev, t.dataset.cmd, undefined, `${t.dataset.cmd === 'power.on' ? 'Power on' : 'Power off'}`);
+    if (t.dataset.dev) return deviceDrawer(t.dataset.dev);
+    if (t.dataset.room) { S.tab = 'devices'; S.dq = t.dataset.room === 'Unassigned' ? '' : t.dataset.room; $('dq').value = S.dq; document.querySelector('.nav[data-tab=devices]').click(); return; }
+    if (t.dataset.cf) { S.classF = t.dataset.cf; return renderDevices(); }
+    if (t.dataset.df) { S.discF = t.dataset.df; document.querySelectorAll('#discFilter .fchip').forEach((b) => b.classList.toggle('on', b === t)); return renderDiscovery(); }
+    if (t.dataset.af) { S.alertF = t.dataset.af; document.querySelectorAll('#alertFilter .fchip').forEach((b) => b.classList.toggle('on', b === t)); if (S.alertF === 'all') S.allAlerts = await api('GET', '/api/alerts?status=all'); return renderAlerts(); }
+    if (t.dataset.add) {
+      const d = JSON.parse(t.dataset.add); t.disabled = true;
+      await runCommand(d.edge, 'edge', 'device.add', { id: 'disc-' + d.ip.replace(/\./g, '-'), name: d.name, room: 'Discovered', driver: d.driver, host: d.ip }, `Adding ${d.name}`);
       return;
     }
-    if (b.dataset.add) {
-      const d = JSON.parse(b.dataset.add);
-      const id = 'disc-' + d.ip.replace(/\./g, '-');
-      const q = await api('POST', '/api/commands', { edge: d.edge, device: 'edge', action: 'device.add', args: { id, name: d.name, room: 'Discovered', driver: d.driver, host: d.ip } });
-      toast(`Adding ${d.name}…`);
-      for (let i = 0; i < 20; i++) {
-        await new Promise((ok) => setTimeout(ok, 1000));
-        const c = await api('GET', `/api/commands/${q.id}`);
-        if (c.status === 'ok') { toast(`${d.name} is now monitored`); refresh(); return; }
-        if (c.status === 'failed' || c.status === 'expired') { toast(`Could not add: ${c.result || c.status}`); return; }
-      }
-      toast('No answer from the edge yet.');
-      return;
+    if (t.dataset.pedit) return policyEditor(S.policies.find((p) => p.id === Number(t.dataset.pedit)));
+    if (t.dataset.pdel) { if (confirmInline(t, 'Delete?')) { await api('DELETE', `/api/policies/${t.dataset.pdel}`); toast('Policy deleted'); refresh(); } return; }
+    if (t.dataset.plink) { const r = await api('POST', `/api/people/${t.dataset.plink}/token`); showLink((S.people.find((p) => p.id === t.dataset.plink) || {}).name || t.dataset.plink, r.token); return; }
+    if (t.dataset.ptoggle) { await api('PUT', `/api/people/${t.dataset.ptoggle}`, { active: t.dataset.active !== '1' }); return refresh(); }
+    if (t.dataset.pdelp) { if (confirmInline(t, 'Remove?')) { await api('DELETE', `/api/people/${t.dataset.pdelp}`); toast('Removed'); refresh(); } return; }
+    if (t.id === 'scanNow') {
+      const edges = S.edges.length ? S.edges.map((e) => e.id) : ['edge-lab-01'];
+      for (const e of edges) await api('POST', '/api/commands', { edge: e, device: 'edge', action: 'discovery.scan' });
+      $('radar').style.filter = 'drop-shadow(0 0 18px rgba(34,211,238,.6))'; setTimeout(() => $('radar').style.filter = '', 60000);
+      return toast('Scanning the network: results appear in about a minute');
     }
-    if (b.dataset.cmd) {
-      const q = await api('POST', '/api/commands', { edge: b.dataset.edge, device: b.dataset.dev, action: b.dataset.cmd });
-      toast(`${b.dataset.cmd} sent to ${b.dataset.dev}`);
-      for (let i = 0; i < 20; i++) {
-        await new Promise((ok) => setTimeout(ok, 1000));
-        const c = await api('GET', `/api/commands/${q.id}`);
-        if (c.status === 'ok') { toast(`${b.dataset.cmd} done on ${b.dataset.dev}`); refresh(); return; }
-        if (c.status === 'failed' || c.status === 'expired') { toast(`${b.dataset.cmd} failed: ${c.result || c.status}`); return; }
-      }
-      toast('No answer from the edge yet; check that it is online.');
+    if (t.id === 'viewToggle') { S.list = !S.list; t.textContent = S.list ? 'Card view' : 'List view'; return renderDevices(); }
+    if (t.id === 'newPolicy') return policyEditor();
+    if (t.id === 'newPerson') return personEditor();
+    if (t.id === 'smSave') {
+      const port = Number($('smPort').value) || ($('smSec').value === 'tls' ? 465 : 587);
+      await api('PUT', '/api/settings/notifications', { smtp: { host: $('smHost').value.trim(), port, secure: $('smSec').value === 'tls', user: $('smUser').value.trim(), pass: $('smPass').value, from: $('smFrom').value.trim() } });
+      toast('Email settings saved'); return loadSettings();
+    }
+    if (t.id === 'smTest') { if (!$('testWho').value) return toast('Add a person first'); t.disabled = true; const r = await api('POST', '/api/settings/test', { person: $('testWho').value }); t.disabled = false; return toast(r.results.join(' · ')); }
+    if (t.id === 'pubSave') { await api('PUT', '/api/settings/notifications', { publicUrl: $('pubUrl').value.trim() }); return toast('Saved'); }
+    if (t.id === 'csv') {
+      const rows = await api('GET', '/api/alerts?status=all');
+      const cols = ['id', 'severity', 'status', 'code', 'device', 'message', 'opened_at', 'acked_by', 'acked_at', 'resolved_at', 'count'];
+      const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `vigil-alerts-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+      return;
     }
   } catch (e) { toast(e.message); }
 });
+function confirmInline(btn, q) { if (btn.dataset.armed) return true; btn.dataset.armed = '1'; const old = btn.textContent; btn.textContent = q; setTimeout(() => { delete btn.dataset.armed; btn.textContent = old; }, 3000); return false; }
+$('dq').addEventListener('input', (e) => { S.dq = e.target.value; renderDevices(); });
+$('smSec').addEventListener('change', () => { if (!$('smPort').value || ['465', '587'].includes($('smPort').value)) $('smPort').value = $('smSec').value === 'tls' ? 465 : 587; });
 
-$('loginForm').addEventListener('submit', (ev) => {
-  ev.preventDefault(); token = $('tok').value.trim(); sessionStorage.setItem('vigilToken', token);
-  $('login').hidden = true; $('app').hidden = false; refresh();
-});
+function showLogin() { $('login').hidden = false; $('app').hidden = true; }
+$('loginForm').addEventListener('submit', (ev) => { ev.preventDefault(); token = $('tok').value.trim(); sessionStorage.setItem('vigilToken', token); start(); });
 $('logout').addEventListener('click', () => { sessionStorage.removeItem('vigilToken'); token = ''; showLogin(); });
 
-if (token) { $('app').hidden = false; refresh(); } else showLogin();
-setInterval(() => { if (token && !$('app').hidden) refresh(); }, 5000);
+async function start() {
+  try { S.me = await api('GET', '/api/me'); } catch { return showLogin(); }
+  $('login').hidden = true; $('app').hidden = false;
+  $('meName').textContent = S.me.name; $('meRole').textContent = S.me.role; $('meAv').textContent = initials(S.me.name);
+  if (S.me.role === 'technician') document.querySelector('.nav[data-tab=devices]').click();
+  refresh();
+}
+setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }, 1000);
+setInterval(() => { if (token && !$('app').hidden && !document.querySelector('.modal input:focus')) refresh(); }, 5000);
+if (token) start(); else showLogin();
 </script>
 </body>
 </html>

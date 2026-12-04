@@ -105,12 +105,58 @@ CREATE TABLE IF NOT EXISTS audit (
   detail TEXT NOT NULL,
   time TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS people (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'technician',     -- technician | supervisor | manager | noc | admin
+  department TEXT,
+  email TEXT, phone TEXT,
+  token_hash TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_subs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  device TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS policies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'critical',  -- critical | warning | any
+  site_id TEXT,                                -- NULL = every site
+  steps TEXT NOT NULL,                         -- [{"afterMin":0,"people":["omar"],"channels":["push","email"]}, ...]
+  notify_resolved INTEGER NOT NULL DEFAULT 1,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id INTEGER NOT NULL,
+  policy_id INTEGER,
+  level INTEGER NOT NULL,                      -- 0,1,2... ; -1 = resolved notice
+  person_id TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  status TEXT NOT NULL,                        -- sent | failed | skipped
+  detail TEXT,
+  time TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alert_notif_alert ON alert_notifications(alert_id);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 export function openDB(path: string): DB {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // Column added in v0.4 (existing lab databases are migrated in place).
+  const cols = (db.prepare('PRAGMA table_info(alerts)').all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('acked_at')) db.exec('ALTER TABLE alerts ADD COLUMN acked_at TEXT');
+  const dcols = (db.prepare('PRAGMA table_info(devices)').all() as { name: string }[]).map((c) => c.name);
+  if (!dcols.includes('host')) db.exec('ALTER TABLE devices ADD COLUMN host TEXT');
+  if (!dcols.includes('driver')) db.exec('ALTER TABLE devices ADD COLUMN driver TEXT');
   return db;
 }
 

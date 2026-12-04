@@ -35,7 +35,7 @@ switch (args[0]) {
     const port = Number(flag('port', '8443'));
     const host = flag('host', '0.0.0.0');
     const { server } = startPlatform({ dbPath, adminToken: adminToken() });
-    server.listen(port, host, () => console.log(`VIGIL platform v0.1 on http://${host}:${port}  (data: ${dataDir})`));
+    server.listen(port, host, () => console.log(`VIGIL platform v0.4 on http://${host}:${port}  (data: ${dataDir})`));
     break;
   }
   case 'add-site': {

@@ -26,7 +26,7 @@ import (
 	"github.com/pixora/vigil/edge/internal/uplink"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 type config struct {
 	EdgeID        string                `json:"edgeId"`
@@ -121,7 +121,7 @@ func main() {
 	publishDevices := func() {
 		var list []map[string]any
 		for _, d := range eng.Snapshots() {
-			list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor})
+			list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor, "host": d.Host, "driver": d.Driver})
 		}
 		if len(list) > 0 {
 			st.Put(model.Record{Kind: "devices", Source: "driver", Data: list})

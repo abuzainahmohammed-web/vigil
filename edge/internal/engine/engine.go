@@ -53,6 +53,7 @@ type Snapshot struct {
 	Name     string         `json:"name"`
 	Room     string         `json:"room"`
 	Driver   string         `json:"driver"`
+	Host     string         `json:"host,omitempty"`
 	Vendor   string         `json:"vendor"`
 	Class    string         `json:"class"`
 	Online   bool           `json:"online"`
@@ -284,7 +285,7 @@ func (d *Device) Snapshot() Snapshot {
 	for k := range d.drv.Commands {
 		cmds = append(cmds, k)
 	}
-	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Vendor: d.drv.Vendor,
+	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Host: d.cfg.Host, Vendor: d.drv.Vendor,
 		Class: d.drv.Class, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
 }
 

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070B12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VIGIL">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
+<title>VIGIL Technician</title>
+<style>
+  :root { --bg:#070B12; --card:#0F1622; --card2:#141D2C; --line:#1F2A3C; --text:#E6EDF7; --mute:#8193AD; --blue:#3B82F6; --green:#22C55E; --amber:#F59E0B; --red:#EF4444; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; z-index: 5; padding: calc(10px + env(safe-area-inset-top)) 16px 12px; background: linear-gradient(180deg, var(--hc, #0E3B22), var(--bg)); transition: background .5s; }
+  header .row { display: flex; align-items: center; gap: 10px; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .5px; }
+  header .state { margin-left: auto; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: rgba(0,0,0,.35); }
+  .counts { display: flex; gap: 8px; margin-top: 12px; }
+  .count { flex: 1; background: rgba(0,0,0,.3); border-radius: 12px; padding: 8px 10px; }
+  .count b { display: block; font-size: 22px; }
+  .count span { font-size: 11px; color: var(--mute); text-transform: uppercase; letter-spacing: .6px; }
+  main { padding: 12px 14px; }
+  .view[hidden] { display: none; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; margin-bottom: 10px; display: flex; gap: 12px; align-items: flex-start; }
+  .card.crit { border-left: 4px solid var(--red); }
+  .card.warn { border-left: 4px solid var(--amber); }
+  .card.info { border-left: 4px solid var(--blue); }
+  .card.ack { opacity: .75; }
+  .card .art { flex: 0 0 64px; background: var(--card2); border-radius: 12px; padding: 4px; display: grid; place-items: center; }
+  .card .body { flex: 1; min-width: 0; }
+  .card h3 { margin: 0 0 2px; font-size: 15px; }
+  .card .sub { color: var(--mute); font-size: 12.5px; }
+  .card .msg { margin: 6px 0 8px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; margin-right: 6px; }
+  .tag.critical { background: rgba(239,68,68,.18); color: #FCA5A5; }
+  .tag.warning { background: rgba(245,158,11,.18); color: #FCD34D; }
+  .tag.info { background: rgba(59,130,246,.18); color: #93C5FD; }
+  .tag.acknowledged { background: rgba(148,163,184,.18); color: #CBD5E1; }
+  .btns { display: flex; gap: 8px; }
+  button, .btn { font: inherit; font-weight: 650; border: 0; border-radius: 12px; padding: 11px 14px; background: var(--card2); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--blue); color: #fff; }
+  button.ok { background: var(--green); color: #052E12; }
+  button:disabled { opacity: .5; }
+  input { font: inherit; width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: var(--text); }
+  .empty { text-align: center; color: var(--mute); padding: 40px 10px; }
+  .empty svg { display: block; margin: 0 auto 10px; }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: rgba(10,15,24,.96); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 6; }
+  nav button { flex: 1; background: none; border-radius: 0; padding: 10px 0 12px; color: var(--mute); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px; position: relative; }
+  nav button.on { color: var(--text); }
+  nav button.on svg { stroke: var(--blue); }
+  nav svg { width: 24px; height: 24px; stroke: var(--mute); fill: none; stroke-width: 2; }
+  nav .badge { position: absolute; top: 4px; left: calc(50% + 6px); background: var(--red); color: #fff; border-radius: 99px; font-size: 10px; padding: 1px 6px; }
+  .seg { display: flex; background: var(--card); border-radius: 12px; padding: 3px; margin-bottom: 12px; }
+  .seg button { flex: 1; padding: 8px; background: none; font-size: 13px; }
+  .seg button.on { background: var(--card2); }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 10px; }
+  .tile h2 { font-size: 15px; margin: 0 0 6px; }
+  .muted { color: var(--mute); font-size: 13px; }
+  .status { margin-top: 8px; font-size: 13px; }
+  .login { max-width: 420px; margin: 60px auto; padding: 0 18px; text-align: center; }
+  .login img { width: 84px; height: 84px; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + env(safe-area-inset-bottom)); background: #1E293B; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 9; box-shadow: 0 6px 30px rgba(0,0,0,.5); }
+  .devrow { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+  .devrow .n { flex: 1; min-width: 0; }
+  .devrow .n b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flash { animation: flash 1s ease-in-out 3; }
+  @keyframes flash { 50% { background: #3B1111; } }
+</style>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <img src="/icon.svg" alt="">
+  <h2>VIGIL Technician</h2>
+  <p class="muted">Open the sign-in link your supervisor sent you, or paste your personal token.</p>
+  <form id="loginForm"><input id="tok" placeholder="Personal token" autocomplete="off"><p></p><button class="primary" style="width:100%">Sign in</button></form>
+  <p id="loginErr" style="color:#FCA5A5"></p>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div class="row"><img src="/icon.svg" width="28" height="28" alt=""><h1>VIGIL</h1><span class="state" id="state">…</span></div>
+    <div class="counts">
+      <div class="count"><b id="cCrit">0</b><span>Critical</span></div>
+      <div class="count"><b id="cWarn">0</b><span>Warning</span></div>
+      <div class="count"><b id="cOff">0</b><span>Offline</span></div>
+    </div>
+  </header>
+  <main>
+    <section class="view" id="v-alerts">
+      <div class="seg"><button data-f="mine" class="on">Open</button><button data-f="ack">Acknowledged</button><button data-f="all">History</button></div>
+      <div id="alertList"></div>
+    </section>
+    <section class="view" id="v-devices" hidden>
+      <input id="q" placeholder="Search devices, rooms, IPs" style="margin-bottom:10px">
+      <div id="devList"></div>
+    </section>
+    <section class="view" id="v-me" hidden>
+      <div class="tile"><h2 id="meName">…</h2><div class="muted" id="meRole"></div></div>
+      <div class="tile">
+        <h2>Push notifications</h2>
+        <p class="muted" id="pushHelp">Get alerts on this phone even when the app is closed.</p>
+        <div class="btns"><button class="primary" id="pushOn">Enable notifications</button><button id="pushTest">Send test</button></div>
+        <div class="status" id="pushStatus"></div>
+      </div>
+      <div class="tile"><h2>Install on this phone</h2>
+        <p class="muted">iPhone: tap Share, then <b>Add to Home Screen</b>, then open VIGIL from the home screen and enable notifications there (iOS 16.4 or later). Android: tap the menu, then <b>Install app</b>.</p></div>
+      <button id="logout" style="width:100%">Sign out</button>
+    </section>
+  </main>
+  <nav>
+    <button data-v="alerts" class="on"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Alerts<span class="badge" id="navBadge" hidden>0</span></button>
+    <button data-v="devices"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Devices</button>
+    <button data-v="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Me</button>
+  </nav>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/devices.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let token = '';
+try { token = localStorage.getItem('vigilTech') || ''; } catch {}
+const m = location.hash.match(/[#&]t=([^&]+)/);
+if (m) { token = decodeURIComponent(m[1]); try { localStorage.setItem('vigilTech', token); } catch {} history.replaceState(null, '', '/tech'); }
+
+let me = null, devices = [], alerts = [], filter = 'mine', view = 'alerts', focusAlert = null;
+
+async function api(path, method = 'GET', body) {
+  const r = await fetch(path, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { signOut(); throw new Error('Signed out'); }
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, 2600); }
+function ago(t) { const s = (Date.now() - Date.parse(t)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : Math.floor(s / 86400) + ' d ago'; }
+
+function devFor(id) { return devices.find((d) => d.id === id) || null; }
+
+function renderAlerts() {
+  const list = alerts.filter((a) => filter === 'all' ? true : filter === 'ack' ? a.status === 'acknowledged' : a.status === 'open');
+  if (!list.length) {
+    $('alertList').innerHTML = `<div class="empty"><svg width="70" height="70" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>${filter === 'mine' ? 'Nothing needs you right now.' : 'Nothing here.'}</div>`;
+    return;
+  }
+  $('alertList').innerHTML = list.map((a) => {
+    const d = devFor(a.device) || { name: a.device ? a.device.split(':').pop() : 'System', class: a.code.startsWith('edge') ? 'VIGIL edge' : '' };
+    const cls = a.status === 'acknowledged' ? 'ack' : a.severity === 'critical' ? 'crit' : a.severity === 'warning' ? 'warn' : 'info';
+    const ip = d.host || (String(d.device_ref || '').startsWith('disc-') ? d.device_ref.slice(5).replace(/-/g, '.') : '');
+    return `<div class="card ${cls}" id="alert-${a.id}">
+      <div class="art">${VigilArt.deviceArt(d, 56, d.online)}</div>
+      <div class="body">
+        <h3>${esc(d.name || a.device)}</h3>
+        <div class="sub">${esc(d.room || '')}${ip ? ' · ' + esc(ip) : ''} · ${ago(a.opened_at)}${a.count > 1 ? ' · ×' + a.count : ''}</div>
+        <div class="msg"><span class="tag ${a.status === 'acknowledged' ? 'acknowledged' : a.severity}">${a.status === 'acknowledged' ? 'ACK · ' + esc(a.acked_by || '') : a.severity.toUpperCase()}</span>${esc(a.message)}</div>
+        ${a.status === 'resolved' ? `<div class="muted">Resolved ${ago(a.resolved_at)}</div>` : `<div class="btns">
+          ${a.status === 'open' ? `<button class="primary" data-ack="${a.id}">Acknowledge</button>` : ''}
+          <button class="ok" data-res="${a.id}">Resolve</button></div>`}
+      </div></div>`;
+  }).join('');
+  if (focusAlert) { const el = $('alert-' + focusAlert); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); } focusAlert = null; }
+}
+
+function renderDevices() {
+  const q = $('q').value.trim().toLowerCase();
+  const list = devices.filter((d) => !q || [d.name, d.room, d.class, d.vendor, d.model, d.host].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (a.online === false ? 0 : 1) - (b.online === false ? 0 : 1) || String(a.room).localeCompare(String(b.room)));
+  $('devList').innerHTML = list.map((d) => `<div class="devrow">${VigilArt.deviceArt(d, 52, d.online)}
+    <div class="n"><b>${esc(d.name || d.device_ref)}</b><span class="muted">${esc(d.room || '')} · ${esc(d.host || d.class || '')}</span></div>
+    <span class="tag ${d.online === false ? 'critical' : d.online ? 'info' : 'acknowledged'}" style="${d.online ? 'background:rgba(34,197,94,.16);color:#86EFAC' : ''}">${d.online === false ? 'Offline' : d.online ? 'Online' : 'Unknown'}</span></div>`).join('')
+    || '<div class="empty">No devices.</div>';
+}
+
+async function refresh() {
+  try {
+    const [st, al, dv] = await Promise.all([api('/api/status'), api(filter === 'all' ? '/api/alerts?status=all' : '/api/alerts'), api('/api/devices')]);
+    alerts = al; devices = dv;
+    const h = st.header;
+    const colours = { green: '#0E3B22', blue: '#0E2A55', amber: '#4A3206', red: '#5A1111', 'flashing-red': '#7A0E0E' };
+    document.documentElement.style.setProperty('--hc', colours[h.level] || '#0E3B22');
+    $('state').textContent = h.label;
+    $('cCrit').textContent = h.critical; $('cWarn').textContent = h.warning;
+    $('cOff').textContent = devices.filter((d) => d.online === false).length;
+    const open = alerts.filter((a) => a.status === 'open').length;
+    $('navBadge').hidden = !open; $('navBadge').textContent = open;
+    if (navigator.setAppBadge) navigator.setAppBadge(open).catch(() => {});
+    renderAlerts(); renderDevices();
+  } catch (e) { if (token) toast(e.message); }
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.v) {
+    view = t.dataset.v;
+    document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b === t));
+    ['alerts', 'devices', 'me'].forEach((v) => $('v-' + v).hidden = v !== view);
+  } else if (t.dataset.f) {
+    filter = t.dataset.f;
+    document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b === t));
+    refresh();
+  } else if (t.dataset.ack || t.dataset.res) {
+    t.disabled = true;
+    try {
+      await api(`/api/alerts/${t.dataset.ack || t.dataset.res}/${t.dataset.ack ? 'ack' : 'resolve'}`, 'POST');
+      toast(t.dataset.ack ? 'Acknowledged: escalation stopped' : 'Resolved');
+    } catch (err) { toast(err.message); }
+    refresh();
+  }
+});
+$('q').addEventListener('input', renderDevices);
+
+// ---------- push ----------
+const b64ToBytes = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+async function swReg() {
+  if (!('serviceWorker' in navigator)) return null;
+  const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  await navigator.serviceWorker.ready;
+  (reg.active || navigator.serviceWorker.controller)?.postMessage({ type: 'token', token });
+  return reg;
+}
+async function pushState() {
+  const s = $('pushStatus');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    s.textContent = ios ? 'On iPhone, add VIGIL to the Home Screen first (Share → Add to Home Screen), then open it from there.' : 'This browser does not support push notifications.';
+    $('pushOn').disabled = true; return;
+  }
+  const reg = await swReg();
+  const sub = await reg.pushManager.getSubscription();
+  if (Notification.permission === 'denied') { s.textContent = 'Notifications are blocked for this site. Allow them in the browser or phone settings.'; return; }
+  s.innerHTML = sub ? '<span style="color:#86EFAC">● Notifications are on for this phone.</span>' : 'Notifications are off on this phone.';
+  $('pushOn').textContent = sub ? 'Re-register this phone' : 'Enable notifications';
+}
+$('pushOn').addEventListener('click', async () => {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Permission was not given'); return pushState(); }
+    const reg = await swReg();
+    const { publicKey } = await api('/api/push/vapid');
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+    const j = sub.toJSON();
+    await api('/api/push/subscribe', 'POST', { endpoint: j.endpoint, keys: j.keys, device: navigator.userAgent.slice(0, 120) });
+    toast('This phone will now receive VIGIL alerts');
+  } catch (e) { toast(e.message); }
+  pushState();
+});
+$('pushTest').addEventListener('click', async () => {
+  try { const r = await api('/api/settings/test', 'POST', { channel: 'push' }); toast(r.results.join(' · ')); } catch (e) { toast(e.message); }
+});
+
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type === 'push') refresh();
+  if (e.data?.type === 'open') { focusAlert = e.data.alertId; document.querySelector('nav [data-v=alerts]').click(); refresh(); }
+});
+
+// ---------- sign in ----------
+function signOut() { token = ''; try { localStorage.removeItem('vigilTech'); } catch {} navigator.serviceWorker?.controller?.postMessage({ type: 'token', token: '' }); $('app').hidden = true; $('login').hidden = false; }
+$('logout').addEventListener('click', signOut);
+$('loginForm').addEventListener('submit', (e) => { e.preventDefault(); token = $('tok').value.trim(); try { localStorage.setItem('vigilTech', token); } catch {} start(); });
+
+async function start() {
+  if (!token) { $('login').hidden = false; return; }
+  try { me = await api('/api/me'); } catch (e) { $('loginErr').textContent = 'That token was not accepted.'; return; }
+  $('login').hidden = true; $('app').hidden = false;
+  $('meName').textContent = me.name; $('meRole').textContent = me.role[0].toUpperCase() + me.role.slice(1);
+  const am = location.hash.match(/alert-(\d+)/); if (am) focusAlert = Number(am[1]);
+  await refresh();
+  pushState().catch(() => {});
+}
+start();
+setInterval(() => { if (token && !$('app').hidden && document.visibilityState === 'visible') refresh(); }, 10000);
+</script>
+</body>
+</html>

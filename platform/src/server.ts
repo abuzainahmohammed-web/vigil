@@ -6,13 +6,27 @@ import { fileURLToPath } from 'node:url';
 import { type DB, openDB, now, audit } from './db.ts';
 import { defaultSettings, evaluate, headerStatus, type Settings } from './alerts.ts';
 import { ingest, type Batch } from './ingest.ts';
+import { escalate, defaultSender, vapid, getSetting, setSetting, type Sender, type Step } from './escalation.ts';
+import { type Smtp } from './notify.ts';
 
-export interface Options { dbPath: string; adminToken: string; settings?: Partial<Settings> }
+export interface Options { dbPath: string; adminToken: string; settings?: Partial<Settings>; sender?: Sender; escalateMs?: number }
+
+export interface Actor { id: string; name: string; role: string }
+const MANAGERS = new Set(['admin', 'manager', 'supervisor']);
 
 export const hashToken = (t: string): string => createHash('sha256').update(t).digest('hex');
 export const newToken = (): string => randomBytes(24).toString('base64url');
 
-const INDEX = fileURLToPath(new URL('../web/index.html', import.meta.url));
+const WEB = (f: string) => fileURLToPath(new URL('../web/' + f, import.meta.url));
+const STATIC: Record<string, [string, string]> = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/tech': ['tech.html', 'text/html; charset=utf-8'],
+  '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  '/devices.js': ['devices.js', 'text/javascript; charset=utf-8'],
+};
 const MAX_BODY = 8 * 1024 * 1024;
 
 class HttpError extends Error {
@@ -23,7 +37,11 @@ class HttpError extends Error {
 export function startPlatform(opts: Options): { server: Server; db: DB; stop: () => void } {
   const db = openDB(opts.dbPath);
   const s: Settings = { ...defaultSettings, ...opts.settings };
+  const sender = opts.sender ?? defaultSender(db);
+  let lastSeenUrl = '';
+  vapid(db);
   const timer = setInterval(() => { try { evaluate(db, s); } catch (e) { console.error('evaluate:', e); } }, 30_000);
+  const escTimer = setInterval(() => { escalate(db, sender).catch((e) => console.error('escalate:', e)); }, opts.escalateMs ?? 20_000);
 
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
@@ -38,9 +56,12 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
     const path = url.pathname;
     const m = req.method ?? 'GET';
 
-    if (m === 'GET' && (path === '/' || path === '/index.html')) {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(readFileSync(INDEX));
+    if (m === 'GET' && STATIC[path]) {
+      const [file, type] = STATIC[path];
+      const h: Record<string, string> = { 'content-type': type, 'cache-control': 'no-store' };
+      if (path === '/sw.js') h['service-worker-allowed'] = '/';
+      res.writeHead(200, h);
+      res.end(readFileSync(WEB(file)));
       return;
     }
     if (m === 'GET' && path === '/healthz') return send(res, 200, { ok: true, time: now() });
@@ -70,7 +91,17 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
 
     // ---------- web app / integrations API ----------
     if (path.startsWith('/api/')) {
-      const actor = adminAuth(req);
+      // Remember the public address people reach us on (e.g. the HTTPS tunnel), for links in notifications.
+      const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '');
+      if (host && !/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(host) && (req.headers['cf-visitor'] || req.headers['x-forwarded-proto'] === 'https')) {
+        const seen = `https://${host}`;
+        if (seen !== lastSeenUrl) { lastSeenUrl = seen; setSetting(db, 'seenUrl', seen); }
+      }
+      const who = auth(req);
+      const actor = who.id;
+      const manager = () => { if (!MANAGERS.has(who.role)) throw new HttpError(403, 'needs a supervisor, manager or admin'); };
+      const r2 = await apiExtra(m, path, url, req, who, manager);
+      if (r2 !== undefined) return send(res, r2[0], r2[1]);
       if (m === 'GET' && path === '/api/status') {
         const site = url.searchParams.get('site') ?? undefined;
         const devices = db.prepare(`SELECT COUNT(*) total, SUM(online = 1) online FROM devices`).get() as { total: number; online: number };
@@ -80,6 +111,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
       }
       if (m === 'GET' && path === '/api/sites') return send(res, 200, db.prepare('SELECT * FROM sites ORDER BY name').all());
       if (m === 'POST' && path === '/api/sites') {
+        manager();
         const b = (await body(req)) as { id?: string; name?: string; kind?: string };
         if (!b.id || !b.name) throw new HttpError(400, 'id and name are required');
         db.prepare('INSERT INTO sites(id, name, kind, created_at) VALUES (?,?,?,?)').run(b.id, b.name, b.kind ?? 'corporate', now());
@@ -90,6 +122,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
         return send(res, 200, db.prepare('SELECT id, site_id, last_seen, version, created_at FROM edges ORDER BY id').all());
       }
       if (m === 'POST' && path === '/api/edges') {
+        manager();
         const b = (await body(req)) as { id?: string; site?: string };
         if (!b.id || !b.site) throw new HttpError(400, 'id and site are required');
         const token = newToken();
@@ -111,7 +144,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
       }
       if (m === 'GET' && path === '/api/discovery') {
         const rows = db.prepare(`SELECT d.edge_id, d.ip, d.body, d.first_seen, d.last_seen,
-            (SELECT COUNT(*) FROM devices v WHERE v.edge_id = d.edge_id AND v.device_ref = 'disc-' || replace(d.ip, '.', '-')) AS adopted
+            (SELECT COUNT(*) FROM devices v WHERE v.edge_id = d.edge_id AND (v.device_ref = 'disc-' || replace(d.ip, '.', '-') OR v.host = d.ip)) AS adopted
           FROM discovered d ORDER BY d.edge_id, d.last_seen DESC`).all() as Record<string, unknown>[];
         return send(res, 200, rows.map((r) => ({ ...JSON.parse(String(r.body)), edge: r.edge_id, firstSeen: r.first_seen, lastSeen: r.last_seen, adopted: Number(r.adopted) > 0 })));
       }
@@ -128,7 +161,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
       const al = path.match(/^\/api\/alerts\/(\d+)\/(ack|resolve)$/);
       if (m === 'POST' && al) {
         if (al[2] === 'ack') {
-          db.prepare(`UPDATE alerts SET status = 'acknowledged', acked_by = ?, updated_at = ? WHERE id = ? AND status = 'open'`).run(actor, now(), Number(al[1]));
+          db.prepare(`UPDATE alerts SET status = 'acknowledged', acked_by = ?, acked_at = ?, updated_at = ? WHERE id = ? AND status = 'open'`).run(who.name, now(), now(), Number(al[1]));
         } else {
           db.prepare(`UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE id = ?`).run(now(), now(), Number(al[1]));
         }
@@ -162,11 +195,165 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
     return row;
   }
 
-  function adminAuth(req: IncomingMessage): string {
+  function auth(req: IncomingMessage): Actor {
     const tok = bearer(req);
-    const a = Buffer.from(hashToken(tok ?? '')), b = Buffer.from(hashToken(opts.adminToken));
-    if (!tok || !timingSafeEqual(a, b)) throw new HttpError(401, 'admin token required');
-    return 'admin';
+    if (!tok) throw new HttpError(401, 'sign-in token required');
+    const a = Buffer.from(hashToken(tok)), b = Buffer.from(hashToken(opts.adminToken));
+    if (timingSafeEqual(a, b)) return { id: 'admin', name: 'Administrator', role: 'admin' };
+    const p = db.prepare('SELECT id, name, role FROM people WHERE token_hash = ? AND active = 1').get(hashToken(tok)) as Actor | undefined;
+    if (!p) throw new HttpError(401, 'unknown or disabled token');
+    return p;
+  }
+
+  // People, escalation policies, notification settings, push, statistics.
+  async function apiExtra(m: string, path: string, url: URL, req: IncomingMessage, who: Actor, manager: () => void): Promise<[number, unknown] | undefined> {
+    if (m === 'GET' && path === '/api/me') return [200, who];
+    if (m === 'GET' && path === '/api/people') {
+      const rows = db.prepare(`SELECT p.id, p.name, p.role, p.department, p.email, p.phone, p.active, p.created_at,
+        (SELECT COUNT(*) FROM push_subs s WHERE s.person_id = p.id) AS phones FROM people p ORDER BY p.name`).all();
+      return [200, rows];
+    }
+    if (m === 'POST' && path === '/api/people') {
+      manager();
+      const b = (await body(req)) as { id?: string; name?: string; role?: string; department?: string; email?: string; phone?: string };
+      if (!b.name) throw new HttpError(400, 'name is required');
+      const id = (b.id || b.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (db.prepare('SELECT 1 FROM people WHERE id = ?').get(id)) throw new HttpError(409, `${id} already exists`);
+      const token = newToken();
+      db.prepare('INSERT INTO people(id, name, role, department, email, phone, token_hash, created_at) VALUES (?,?,?,?,?,?,?,?)')
+        .run(id, b.name, b.role ?? 'technician', b.department ?? null, b.email ?? null, b.phone ?? null, hashToken(token), now());
+      audit(db, who.id, 'person.create', { id, name: b.name, role: b.role });
+      return [201, { id, token, note: 'Shown once. Open the technician app link on the phone to sign in.' }];
+    }
+    const pp = path.match(/^\/api\/people\/([a-z0-9-]+)(\/token)?$/);
+    if (pp && (m === 'PUT' || m === 'DELETE' || m === 'POST')) {
+      manager();
+      if (m === 'DELETE') { db.prepare('DELETE FROM people WHERE id = ?').run(pp[1]); audit(db, who.id, 'person.delete', { id: pp[1] }); return [200, { ok: true }]; }
+      if (m === 'POST' && pp[2]) {
+        const token = newToken();
+        db.prepare('UPDATE people SET token_hash = ? WHERE id = ?').run(hashToken(token), pp[1]);
+        db.prepare('DELETE FROM push_subs WHERE person_id = ?').run(pp[1]);
+        audit(db, who.id, 'person.token', { id: pp[1] });
+        return [200, { id: pp[1], token }];
+      }
+      const b = (await body(req)) as Record<string, unknown>;
+      for (const k of ['name', 'role', 'department', 'email', 'phone', 'active']) {
+        if (k in b) db.prepare(`UPDATE people SET ${k} = ? WHERE id = ?`).run(k === 'active' ? (b[k] ? 1 : 0) : (b[k] as string | null), pp[1]);
+      }
+      audit(db, who.id, 'person.update', { id: pp[1], ...b });
+      return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/policies') {
+      const rows = db.prepare('SELECT * FROM policies ORDER BY id').all() as Record<string, unknown>[];
+      return [200, rows.map((r) => ({ ...r, steps: JSON.parse(String(r.steps)), enabled: r.enabled === 1, notify_resolved: r.notify_resolved === 1 }))];
+    }
+    const pol = path.match(/^\/api\/policies(?:\/(\d+))?$/);
+    if (pol && (m === 'POST' || m === 'PUT' || m === 'DELETE')) {
+      manager();
+      if (m === 'DELETE' && pol[1]) { db.prepare('DELETE FROM policies WHERE id = ?').run(Number(pol[1])); audit(db, who.id, 'policy.delete', { id: pol[1] }); return [200, { ok: true }]; }
+      const b = (await body(req)) as { name?: string; severity?: string; site_id?: string | null; steps?: Step[]; notify_resolved?: boolean; enabled?: boolean };
+      if (!b.name || !Array.isArray(b.steps) || !b.steps.length) throw new HttpError(400, 'name and at least one level are required');
+      if (!['critical', 'warning', 'any'].includes(b.severity ?? 'critical')) throw new HttpError(400, 'severity must be critical, warning or any');
+      const steps = b.steps.map((st) => ({ afterMin: Math.max(0, Number(st.afterMin) || 0), people: (st.people ?? []).map(String),
+        channels: (st.channels ?? []).filter((c) => c === 'push' || c === 'email') }));
+      steps.sort((x, y) => x.afterMin - y.afterMin);
+      const vals = [b.name, b.severity ?? 'critical', b.site_id || null, JSON.stringify(steps), b.notify_resolved === false ? 0 : 1, b.enabled === false ? 0 : 1];
+      if (pol[1]) {
+        db.prepare('UPDATE policies SET name=?, severity=?, site_id=?, steps=?, notify_resolved=?, enabled=? WHERE id=?').run(...vals, Number(pol[1]));
+        audit(db, who.id, 'policy.update', { id: pol[1], ...b });
+        return [200, { id: Number(pol[1]) }];
+      }
+      const r = db.prepare('INSERT INTO policies(name, severity, site_id, steps, notify_resolved, enabled, created_at) VALUES (?,?,?,?,?,?,?)').run(...vals, now());
+      audit(db, who.id, 'policy.create', b);
+      return [201, { id: Number(r.lastInsertRowid) }];
+    }
+    if (m === 'GET' && path === '/api/settings/notifications') {
+      const smtp = getSetting<Smtp>(db, 'smtp');
+      return [200, { smtp: smtp ? { ...smtp, pass: smtp.pass ? '••••••' : '' } : null, publicUrl: getSetting<string>(db, 'publicUrl') ?? '', seenUrl: getSetting<string>(db, 'seenUrl') ?? '', vapidPublicKey: vapid(db).publicKey }];
+    }
+    if (m === 'PUT' && path === '/api/settings/notifications') {
+      manager();
+      const b = (await body(req)) as { smtp?: Partial<Smtp>; publicUrl?: string };
+      if (b.smtp) {
+        const old = getSetting<Smtp>(db, 'smtp');
+        const n = { ...old, ...b.smtp } as Smtp;
+        if (b.smtp.pass === '••••••' || b.smtp.pass === undefined) n.pass = old?.pass ?? '';
+        n.port = Number(n.port) || 587;
+        n.secure = n.port === 465 ? true : !!n.secure;
+        setSetting(db, 'smtp', n);
+      }
+      if (typeof b.publicUrl === 'string') setSetting(db, 'publicUrl', b.publicUrl.replace(/\/+$/, ''));
+      audit(db, who.id, 'settings.notifications', { smtpHost: b.smtp?.host, publicUrl: b.publicUrl });
+      return [200, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/settings/test') {
+      const b = (await body(req)) as { person?: string; channel?: 'push' | 'email' };
+      const pid = b.person ?? who.id;
+      const p = db.prepare('SELECT * FROM people WHERE id = ?').get(pid) as { id: string; email: string | null } | undefined;
+      if (!p) throw new HttpError(404, 'no such person');
+      const results: string[] = [];
+      if (b.channel !== 'push') {
+        if (!p.email) results.push('email: no address');
+        else {
+          try { await sender.mail(p.email, '[VIGIL] Test notification', 'This is a test from VIGIL.', '<p>This is a <b>test</b> from VIGIL. Email alerts work.</p>'); results.push(`email: sent to ${p.email}`); }
+          catch (e) { results.push('email: ' + (e instanceof Error ? e.message : String(e))); }
+        }
+      }
+      if (b.channel !== 'email') {
+        const subs = db.prepare('SELECT * FROM push_subs WHERE person_id = ?').all(pid) as { id: number; endpoint: string; p256dh: string; auth: string }[];
+        if (!subs.length) results.push('push: no phone registered yet');
+        for (const sub of subs) {
+          const r = await sender.push(sub, { title: 'VIGIL test', body: 'Push notifications work on this phone.', url: '/tech', tag: 'test' });
+          if (r === 'gone') db.prepare('DELETE FROM push_subs WHERE id = ?').run(sub.id);
+          results.push(`push: ${r}`);
+        }
+      }
+      return [200, { results }];
+    }
+    if (m === 'GET' && path === '/api/push/vapid') return [200, { publicKey: vapid(db).publicKey }];
+    if (m === 'POST' && path === '/api/push/subscribe') {
+      if (who.id === 'admin') throw new HttpError(400, 'sign in to the technician app with a personal token to receive push');
+      const b = (await body(req)) as { endpoint?: string; keys?: { p256dh?: string; auth?: string }; device?: string };
+      if (!b.endpoint?.startsWith('https://') || !b.keys?.p256dh || !b.keys?.auth) throw new HttpError(400, 'invalid subscription');
+      db.prepare(`INSERT INTO push_subs(person_id, endpoint, p256dh, auth, device, created_at) VALUES (?,?,?,?,?,?)
+        ON CONFLICT(endpoint) DO UPDATE SET person_id = excluded.person_id, p256dh = excluded.p256dh, auth = excluded.auth`)
+        .run(who.id, b.endpoint, b.keys.p256dh, b.keys.auth, b.device ?? '', now());
+      audit(db, who.id, 'push.subscribe', { device: b.device });
+      return [201, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/push/unsubscribe') {
+      const b = (await body(req)) as { endpoint?: string };
+      db.prepare('DELETE FROM push_subs WHERE endpoint = ? AND person_id = ?').run(b.endpoint ?? '', who.id);
+      return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/notifications') {
+      const alert = url.searchParams.get('alert');
+      const rows = alert
+        ? db.prepare('SELECT n.*, p.name person FROM alert_notifications n LEFT JOIN people p ON p.id = n.person_id WHERE alert_id = ? ORDER BY n.id').all(Number(alert))
+        : db.prepare('SELECT n.*, p.name person FROM alert_notifications n LEFT JOIN people p ON p.id = n.person_id ORDER BY n.id DESC LIMIT 200').all();
+      return [200, rows];
+    }
+    if (m === 'GET' && path === '/api/stats') {
+      const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const opened = db.prepare('SELECT opened_at, severity FROM alerts WHERE opened_at > ?').all(since) as { opened_at: string; severity: string }[];
+      const hours = Array.from({ length: 24 }, () => ({ critical: 0, warning: 0, info: 0 }));
+      for (const a of opened) {
+        const h = 23 - Math.floor((Date.now() - Date.parse(a.opened_at)) / 3600_000);
+        if (h >= 0 && h < 24) hours[h][a.severity as 'critical'] = (hours[h][a.severity as 'critical'] ?? 0) + 1;
+      }
+      const classes = db.prepare(`SELECT COALESCE(class, 'Other') class, COUNT(*) total, SUM(online = 1) online, SUM(online = 0) offline FROM devices GROUP BY 1 ORDER BY 2 DESC`).all();
+      const rooms = db.prepare(`SELECT COALESCE(room, 'Unassigned') room, COUNT(*) total, SUM(online = 1) online, SUM(online = 0) offline FROM devices GROUP BY 1 ORDER BY 1`).all();
+      const mtta = db.prepare(`SELECT AVG((julianday(acked_at) - julianday(opened_at)) * 1440) m FROM alerts WHERE acked_at IS NOT NULL AND opened_at > ?`).get(new Date(Date.now() - 30 * 86400_000).toISOString()) as { m: number | null };
+      const mttr = db.prepare(`SELECT AVG((julianday(resolved_at) - julianday(opened_at)) * 1440) m FROM alerts WHERE resolved_at IS NOT NULL AND opened_at > ?`).get(new Date(Date.now() - 30 * 86400_000).toISOString()) as { m: number | null };
+      const notif = db.prepare(`SELECT channel, status, COUNT(*) n FROM alert_notifications WHERE time > ? GROUP BY 1, 2`).all(since);
+      const discovered = (db.prepare('SELECT COUNT(*) n FROM discovered').get() as { n: number }).n;
+      return [200, { hours, classes, rooms, mttaMin: mtta.m, mttrMin: mttr.m, notifications24h: notif, discovered }];
+    }
+    if (m === 'GET' && path === '/api/audit') {
+      if (!MANAGERS.has(who.role)) throw new HttpError(403, 'needs a supervisor, manager or admin');
+      return [200, db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 200').all()];
+    }
+    return undefined;
   }
 
   async function takeCommands(edge: string, waitMs: number): Promise<unknown[]> {
@@ -183,7 +370,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
     }
   }
 
-  return { server, db, stop: () => { clearInterval(timer); server.close(); db.close(); } };
+  return { server, db, stop: () => { clearInterval(timer); clearInterval(escTimer); server.close(); db.close(); } };
 }
 
 function bearer(req: IncomingMessage): string | undefined {
