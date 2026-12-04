@@ -33,7 +33,7 @@ type Found struct {
 }
 
 // Ports probed on every live address. Chosen for AV, security and IT identification.
-var Ports = []int{22, 23, 80, 443, 445, 554, 1515, 1710, 3389, 4352, 5000, 7142, 8000, 8080, 9100, 37777, 41794, 41796}
+var Ports = []int{22, 23, 80, 443, 445, 554, 1515, 1710, 3389, 4352, 5000, 5555, 7142, 8000, 8080, 8443, 9100, 37777, 41794, 41796}
 
 // Options control a scan.
 type Options struct {

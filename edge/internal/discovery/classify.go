@@ -5,7 +5,7 @@ import "strings"
 // ouiVendors maps the first three bytes of a MAC address to its registered owner.
 // Only entries checked against the IEEE registry for common AV, security and IT brands.
 var ouiVendors = map[string]string{
-	"00:10:7F": "Crestron", "00:05:A6": "Extron", "00:60:74": "QSC (Q-SYS)", "00:90:5E": "Biamp",
+	"00:10:7F": "Crestron", "C4:42:68": "Crestron", "00:05:A6": "Extron", "00:60:74": "QSC (Q-SYS)", "00:90:5E": "Biamp",
 	"00:0E:DD": "Shure", "00:40:8C": "Axis", "AC:CC:8E": "Axis", "B8:A4:4F": "Axis",
 	"BC:AD:28": "Hikvision", "C0:56:E3": "Hikvision", "44:19:B6": "Hikvision",
 	"3C:EF:8C": "Dahua", "90:02:A9": "Dahua", "E0:50:8B": "Dahua",
@@ -60,14 +60,16 @@ func classify(f *Found) {
 	svc := strings.Join(f.Services, " ")
 	p := func(n int) bool { return has(f.OpenPorts, n) }
 	switch {
-	case p(41794) || p(41796) || f.Vendor == "Crestron":
+	case p(41794) || p(41796):
 		f.Kind = "ControlProcessor"
-		if p(41794) || p(41796) {
-			f.Driver = "crestron.4series.network"
-		}
+		f.Driver = "crestron.4series.network"
 		if f.Vendor == "" {
 			f.Vendor = "Crestron"
 		}
+	case f.Vendor == "Crestron":
+		// Crestron hardware with no control port open: video bars, UC devices, panels
+		// managed through XiO Cloud or room software. Monitor presence until a driver exists.
+		f.Kind = "Crestron device (no control port open)"
 	case strings.Contains(svc, "pjlink"):
 		f.Kind = "Projector"
 		if strings.Contains(strings.ToLower(f.Model+f.Name), "display") || strings.Contains(strings.ToLower(f.Model), "lcd") {
@@ -108,5 +110,10 @@ func classify(f *Found) {
 		f.Kind = "Unknown (answers ARP only)"
 	default:
 		f.Kind = "Other"
+	}
+
+	// Anything without a specific driver can still be watched for presence (ping, then ARP).
+	if f.Driver == "" && f.Kind != "Computer" {
+		f.Driver = "generic.presence"
 	}
 }

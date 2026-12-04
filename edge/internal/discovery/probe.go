@@ -21,6 +21,9 @@ import (
 var macRe = regexp.MustCompile(`(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}`)
 var ipRe = regexp.MustCompile(`\b(\d{1,3}\.){3}\d{1,3}\b`)
 
+// ARPTable returns IP -> MAC from this machine's ARP cache.
+func ARPTable() map[string]string { return arpTable() }
+
 func arpTable() map[string]string {
 	out := map[string]string{}
 	var text string

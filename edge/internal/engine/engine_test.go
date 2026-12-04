@@ -6,6 +6,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"net"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -208,4 +209,22 @@ func TestTCPCheck(t *testing.T) {
 	}
 	waitFor(t, func() bool { s := eng.Snapshots()[0]; return s.Online && s.Points["openPorts"] == port })
 	_ = pn
+}
+
+func TestPresenceLoopback(t *testing.T) {
+	if _, err := exec.LookPath("ping"); err != nil {
+		t.Skip("no ping command here")
+	}
+	drv, err := driver.Parse([]byte(`{"id":"generic.presence","vendor":"G","family":"G","class":"Other","version":"0.1.0","status":"beta","transport":{"type":"presence","interval":"10s"},"polls":[],"commands":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	eng, errs := New(ctx, []DeviceConfig{{ID: "lo", Driver: drv.ID, Host: "127.0.0.1"}}, map[string]*driver.Driver{drv.ID: drv}, &collect{})
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	waitFor(t, func() bool { s := eng.Snapshots()[0]; return s.Online || s.Error != "" })
+	t.Logf("presence snapshot: %+v", eng.Snapshots()[0])
 }

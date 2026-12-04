@@ -84,6 +84,10 @@ func NewDevice(cfg DeviceConfig, drv *driver.Driver, sink model.Sink) (*Device, 
 		opt.Password = pw
 	}
 	switch drv.Transport.Type {
+	case "presence":
+		if cfg.Host == "" {
+			return nil, fmt.Errorf("device %s: host is required", cfg.ID)
+		}
 	case "tcpcheck":
 		if cfg.Host == "" || len(drv.Transport.Ports) == 0 {
 			return nil, fmt.Errorf("device %s: host is required (and the driver must list ports)", cfg.ID)
@@ -114,6 +118,10 @@ func NewDevice(cfg DeviceConfig, drv *driver.Driver, sink model.Sink) (*Device, 
 func (d *Device) Run(ctx context.Context) {
 	if d.drv.Transport.Type == "tcpcheck" {
 		d.runCheck(ctx)
+		return
+	}
+	if d.drv.Transport.Type == "presence" {
+		d.runPresence(ctx)
 		return
 	}
 	next := make([]time.Time, len(d.drv.Polls))

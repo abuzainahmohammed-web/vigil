@@ -110,3 +110,12 @@ func TestDNSNames(t *testing.T) {
 		t.Fatal("service type not recognised")
 	}
 }
+
+func TestCrestronVideoBarWithNoOpenPorts(t *testing.T) {
+	// 192.168.1.107 in the IPS lab: answers ARP only, Crestron MAC prefix.
+	f := &Found{IP: "192.168.1.107", MAC: "C4:42:68:2D:B6:4C", Sources: []string{"arp"}, Details: map[string]string{}}
+	classify(f)
+	if f.Vendor != "Crestron" || f.Kind != "Crestron device (no control port open)" || f.Driver != "generic.presence" {
+		t.Fatalf("got %+v", f)
+	}
+}

@@ -32,7 +32,7 @@
       "required": ["type"],
       "additionalProperties": false,
       "properties": {
-        "type": { "enum": ["tcp", "serial", "tcpcheck"] },
+        "type": { "enum": ["tcp", "serial", "tcpcheck", "presence"] },
         "ports": { "type": "array", "items": { "type": "integer" }, "description": "tcpcheck: ports to probe" },
         "interval": { "type": "string", "description": "tcpcheck: probe interval, e.g. 30s" },
         "port": { "type": "integer" },
