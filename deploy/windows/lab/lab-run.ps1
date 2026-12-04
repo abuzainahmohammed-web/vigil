@@ -56,10 +56,27 @@ Start-Sleep 3
 $t = Start-Tunnel; Log "tunnel pid $($t.Id)"
 $url = $null
 $script:e = $null
+$lastCheck = Get-Date
+$fails = 0
 
 while ($true) {
   if ($p.HasExited) { Log "platform exited ($($p.ExitCode)), restarting"; $p = Start-Platform }
   if ($t.HasExited) { Log "tunnel exited, restarting"; $url = $null; $t = Start-Tunnel }
+
+  # Free quick tunnels can be dropped by Cloudflare; the client then retries a dead link
+  # forever. Check the public link every minute and get a new one after 3 failures.
+  if ($url -and ((Get-Date) - $lastCheck).TotalSeconds -ge 60) {
+    $lastCheck = Get-Date
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 "$url/healthz" | Out-Null; $fails = 0 }
+    catch { $fails++; Log "public link check failed ($fails): $($_.Exception.Message)" }
+    if ($fails -ge 3 -or (Select-String -Path "$root\tunnel.log" -Pattern "Tunnel not found" -Quiet)) {
+      Log "public link lost, starting a new tunnel"
+      Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
+      $url = $null; $fails = 0
+      Start-Sleep 2
+      $t = Start-Tunnel
+    }
+  }
 
   if (-not $url -and (Test-Path "$root\tunnel.log")) {
     $m = Select-String -Path "$root\tunnel.log" -Pattern "https://[a-z0-9-]+\.trycloudflare\.com" | Select-Object -Last 1

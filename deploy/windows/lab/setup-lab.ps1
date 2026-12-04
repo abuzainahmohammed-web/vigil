@@ -15,6 +15,13 @@ Start-Transcript -Path $log -Append | Out-Null
 function Step($m) { Write-Host ""; Write-Host "== $m" -ForegroundColor Cyan }
 
 try {
+  # 0. Stop a running lab first: Windows locks the files of running programs
+  Step "Stopping the running lab (if any)"
+  Stop-ScheduledTask -TaskName "VIGIL Lab" -ErrorAction SilentlyContinue
+  Get-Process vigil-edge, cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -like "$root*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Start-Sleep -Seconds 2
+
   # 1. Node.js (portable, private to VIGIL; does not change any other software)
   Step "Node.js"
   $node = "$root\node\node.exe"
@@ -114,9 +121,6 @@ try {
   $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\lab-run.ps1`""
   $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   Register-ScheduledTask -TaskName "VIGIL Lab" -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings -User "SYSTEM" -RunLevel Highest -Force | Out-Null
-  Stop-ScheduledTask -TaskName "VIGIL Lab" -ErrorAction SilentlyContinue
-  Get-Process vigil-edge, cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
-  Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -like "$root*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Start-ScheduledTask -TaskName "VIGIL Lab"
 
   Step "Waiting for the public link (up to 90 s)"
