@@ -89,6 +89,15 @@ CREATE TABLE IF NOT EXISTS commands (
 );
 CREATE INDEX IF NOT EXISTS commands_edge_status ON commands(edge_id, status);
 
+CREATE TABLE IF NOT EXISTS discovered (
+  edge_id TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  body TEXT NOT NULL,                           -- the edge's Found record
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL,
+  PRIMARY KEY (edge_id, ip)
+);
+
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   actor TEXT NOT NULL,

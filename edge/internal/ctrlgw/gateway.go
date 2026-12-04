@@ -32,6 +32,11 @@ type Config struct {
 	Agents    map[string]string `json:"agents"`    // agent id -> secret
 	StateFile string            `json:"stateFile"` // persists last seq per agent
 	Heartbeat int               `json:"heartbeat"` // seconds, default 30
+
+	// LAN-only listener for agents that cannot do TLS or HMAC (e.g. Crestron SIMPL+).
+	// Such agents send their secret as "token" and are accepted only from the listed IPs.
+	PlainListen string            `json:"plainListen"` // e.g. "0.0.0.0:47801"
+	PlainAgents map[string]string `json:"plainAgents"` // agent id -> allowed source IP
 }
 
 // AgentInfo is the live view of one controller agent.
@@ -65,9 +70,10 @@ type ack struct {
 
 // Gateway accepts agent connections.
 type Gateway struct {
-	cfg  Config
-	sink model.Sink
-	ln   net.Listener
+	cfg     Config
+	sink    model.Sink
+	ln      net.Listener
+	plainLn net.Listener
 
 	mu     sync.Mutex
 	agents map[string]*Agent
@@ -86,6 +92,7 @@ type msg struct {
 	FW       string           `json:"fw,omitempty"`
 	AgentVer string           `json:"agentVersion,omitempty"`
 	MAC      string           `json:"mac,omitempty"`
+	Token    string           `json:"token,omitempty"`
 	Session  string           `json:"session,omitempty"`
 	HB       int              `json:"hb,omitempty"`
 	LastSeq  *int64           `json:"lastSeq,omitempty"`
@@ -130,13 +137,34 @@ func (g *Gateway) Listen() (net.Addr, error) {
 	if err != nil {
 		return nil, err
 	}
+	if g.cfg.PlainListen != "" {
+		if g.plainLn, err = net.Listen("tcp", g.cfg.PlainListen); err != nil {
+			g.ln.Close()
+			return nil, err
+		}
+	}
 	return g.ln.Addr(), nil
+}
+
+// PlainAddr is the LAN-only listener's address, if configured.
+func (g *Gateway) PlainAddr() net.Addr {
+	if g.plainLn == nil {
+		return nil
+	}
+	return g.plainLn.Addr()
 }
 
 // Serve accepts connections until Close.
 func (g *Gateway) Serve() error {
+	if g.plainLn != nil {
+		go g.accept(g.plainLn, true)
+	}
+	return g.accept(g.ln, false)
+}
+
+func (g *Gateway) accept(ln net.Listener, plain bool) error {
 	for {
-		c, err := g.ln.Accept()
+		c, err := ln.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
@@ -146,7 +174,7 @@ func (g *Gateway) Serve() error {
 		g.conns.Add(1)
 		go func() {
 			defer g.conns.Done()
-			g.handle(c)
+			g.handle(c, plain)
 		}()
 	}
 }
@@ -156,6 +184,9 @@ func (g *Gateway) Close() error {
 	var err error
 	if g.ln != nil {
 		err = g.ln.Close()
+	}
+	if g.plainLn != nil {
+		g.plainLn.Close()
 	}
 	g.mu.Lock()
 	for _, a := range g.agents {
@@ -168,7 +199,7 @@ func (g *Gateway) Close() error {
 	return err
 }
 
-func (g *Gateway) handle(c net.Conn) {
+func (g *Gateway) handle(c net.Conn, plain bool) {
 	defer c.Close()
 	r := bufio.NewReaderSize(c, 64*1024)
 	nonceB := make([]byte, 16)
@@ -183,7 +214,15 @@ func (g *Gateway) handle(c net.Conn) {
 		return
 	}
 	secret, ok := g.cfg.Agents[hello.Agent]
-	if !ok || !validMAC(secret, nonce, hello.MAC) {
+	if ok && plain {
+		// Token login: only on the LAN listener, only for listed agents, only from their IP.
+		host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		allowed, listed := g.cfg.PlainAgents[hello.Agent]
+		ok = listed && allowed == host && hello.Token != "" && hmac.Equal([]byte(hello.Token), []byte(secret))
+	} else if ok {
+		ok = validMAC(secret, nonce, hello.MAC)
+	}
+	if !ok {
 		writeMsg(c, nil, msg{T: "error", Code: "auth"})
 		g.sink.Put(model.Record{Kind: "event", Source: "controller:" + hello.Agent, Severity: model.Warning,
 			Code: "agent.auth_failed", Message: "controller agent failed authentication from " + c.RemoteAddr().String(), Time: time.Now().UTC()})

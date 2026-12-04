@@ -26,6 +26,13 @@ export function ingest(db: DB, s: Settings, edge: { id: string; site_id: string 
         case 'devices':
           upsertMeta(db, edge.id, r.source ?? 'driver', (r.data as DeviceMeta[]) ?? []);
           break;
+        case 'discovery': {
+          const list = Array.isArray(r.data) ? (r.data as { ip?: string }[]) : [];
+          const up = db.prepare(`INSERT INTO discovered(edge_id, ip, body, first_seen, last_seen) VALUES (?,?,?,?,?)
+            ON CONFLICT(edge_id, ip) DO UPDATE SET body = excluded.body, last_seen = excluded.last_seen`);
+          for (const f of list) if (f?.ip) up.run(edge.id, f.ip, JSON.stringify(f), time, time);
+          break;
+        }
         case 'health':
           if (r.source?.startsWith('controller:')) {
             const agent = r.source.slice('controller:'.length);

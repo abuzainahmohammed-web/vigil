@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -25,7 +26,7 @@ import (
 	"github.com/pixora/vigil/edge/internal/uplink"
 )
 
-const version = "0.1.0"
+const version = "0.3.0"
 
 type config struct {
 	EdgeID        string                `json:"edgeId"`
@@ -56,7 +57,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("read config: %v", err)
 	}
-	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) // Windows PowerShell writes a UTF-8 BOM
+	b = trimBOM(b)
 	var cfg config
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		log.Fatalf("parse config: %v", err)
@@ -105,13 +106,54 @@ func main() {
 			log.Fatalf("controller gateway: %v", err)
 		}
 		log.Printf("controller gateway listening on %s", addr)
+		if pa := gw.PlainAddr(); pa != nil {
+			log.Printf("controller gateway LAN token listener on %s (agents: %v)", pa, cfg.Controllers.PlainAgents)
+		}
 		go gw.Serve()
 		defer gw.Close()
 	}
 
 	up := uplink.New(cfg.Uplink, st)
 	go up.Run(ctx)
+	disc := newDiscoveryRunner(st)
+	go disc.loop(ctx)
+
+	publishDevices := func() {
+		var list []map[string]any
+		for _, d := range eng.Snapshots() {
+			list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor})
+		}
+		if len(list) > 0 {
+			st.Put(model.Record{Kind: "devices", Source: "driver", Data: list})
+		}
+	}
+
 	go up.RunCommands(ctx, func(device, action string, args map[string]any) error {
+		if device == "edge" {
+			switch action {
+			case "discovery.scan":
+				disc.trigger()
+				return nil
+			case "device.add":
+				dc, err := deviceFromArgs(args)
+				if err != nil {
+					return err
+				}
+				drv, ok := drivers[dc.Driver]
+				if !ok {
+					return fmt.Errorf("driver %q is not installed on this edge", dc.Driver)
+				}
+				if err := eng.Add(ctx, dc, drv, sink); err != nil {
+					return err
+				}
+				if err := persistDevice(*path, dc); err != nil {
+					log.Printf("device %s added but not saved to config: %v", dc.ID, err)
+				}
+				publishDevices()
+				return nil
+			}
+			return fmt.Errorf("unsupported edge action %q", action)
+		}
 		if agent, dev, ok := strings.Cut(device, "/"); ok {
 			return gw.Command(agent, dev, action, args, 10*time.Second)
 		}
@@ -120,15 +162,7 @@ func main() {
 
 	// Tell the platform the names, rooms and types of driver devices (on start and every 10 min).
 	go func() {
-		publish := func() {
-			var list []map[string]any
-			for _, d := range eng.Snapshots() {
-				list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor})
-			}
-			if len(list) > 0 {
-				st.Put(model.Record{Kind: "devices", Source: "driver", Data: list})
-			}
-		}
+		publish := publishDevices
 		publish()
 		t := time.NewTicker(10 * time.Minute)
 		defer t.Stop()
@@ -157,7 +191,7 @@ func main() {
 		}
 	}()
 
-	ui := &localui.Server{Engine: eng, Gateway: gw, Uplink: up, Token: cfg.LocalToken, EdgeID: cfg.EdgeID, Version: version}
+	ui := &localui.Server{Engine: eng, Gateway: gw, Uplink: up, Discovery: disc.latest, Token: cfg.LocalToken, EdgeID: cfg.EdgeID, Version: version}
 	srv := &http.Server{Addr: cfg.HTTPListen, Handler: ui.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -170,3 +204,6 @@ func main() {
 		log.Fatalf("http: %v", err)
 	}
 }
+
+// trimBOM drops the UTF-8 byte-order mark Windows PowerShell writes.
+func trimBOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) }

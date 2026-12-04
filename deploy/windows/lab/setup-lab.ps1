@@ -86,6 +86,17 @@ try {
       ConvertTo-Json | Set-Content -Encoding ascii "$root\rmc4-agent.json"
   }
 
+  # LAN-only token listener for the RMC4's SIMPL+ agent (cannot do TLS/HMAC); only from the RMC4's IP
+  $rmc4Ip = "192.168.1.102"
+  $j = Get-Content $cfgPath -Raw | ConvertFrom-Json
+  if (-not $j.controllers.plainListen) {
+    $j.controllers | Add-Member -Force -NotePropertyName plainListen -NotePropertyValue "0.0.0.0:47801"
+    $j.controllers | Add-Member -Force -NotePropertyName plainAgents -NotePropertyValue ([pscustomobject]@{ "rmc4-lab" = $rmc4Ip })
+    $j | ConvertTo-Json -Depth 8 | Set-Content -Encoding ascii $cfgPath
+    Write-Host "RMC4 token listener enabled on 47801 for $rmc4Ip"
+  }
+  New-NetFirewallRule -DisplayName "VIGIL RMC4 agent (TCP 47801, RMC4 only)" -Direction Inbound -Protocol TCP -LocalPort 47801 -RemoteAddress $rmc4Ip -Action Allow -Profile Any -ErrorAction SilentlyContinue | Out-Null
+
   # Device list shipped with the kit (lab\devices.json) replaces the edge's list
   if (Test-Path "$PSScriptRoot\devices.json") {
     $j = Get-Content $cfgPath -Raw | ConvertFrom-Json

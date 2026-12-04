@@ -82,6 +82,18 @@ test('edge ingest, alerts, header colour, commands', async () => {
     assert.equal(done.json.status, 'ok');
     assert.equal((await call('GET', '/v1/edge/commands?wait=0', tok)).json.commands.length, 0);
 
+    // Discovery results are stored per edge and listed for the dashboard.
+    await call('POST', '/v1/ingest', tok, { edge: 'edge-ruh-01', records: [{ kind: 'discovery', source: 'edge', data: [
+      { ip: '192.168.1.102', kind: 'ControlProcessor', vendor: 'Crestron', driver: 'crestron.4series.network', openPorts: [41794], sources: ['tcp', 'arp'] },
+      { ip: '192.168.1.50', kind: 'CCTVCamera', vendor: 'Hikvision', sources: ['onvif'] },
+    ] }] });
+    const disc = (await call('GET', '/api/discovery', ADMIN)).json as any[];
+    assert.equal(disc.length, 2);
+    assert.equal(disc.find((d) => d.ip === '192.168.1.102').driver, 'crestron.4series.network');
+    assert.equal(disc.find((d) => d.ip === '192.168.1.102').adopted, false);
+    await call('POST', '/v1/ingest', tok, { edge: 'edge-ruh-01', records: [{ kind: 'devices', source: 'driver', data: [{ id: 'disc-192-168-1-102', name: 'RMC4' }] }] });
+    assert.equal(((await call('GET', '/api/discovery', ADMIN)).json as any[]).find((d) => d.ip === '192.168.1.102').adopted, true);
+
     const hist = await call('GET', `/api/devices/${encodeURIComponent('edge-ruh-01:proj-1')}/history`, ADMIN);
     assert.ok(hist.json.length >= 3);
   } finally {

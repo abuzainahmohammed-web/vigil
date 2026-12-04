@@ -18,9 +18,11 @@ type Server struct {
 	Engine  *engine.Engine
 	Gateway *ctrlgw.Gateway
 	Uplink  interface{ Status() map[string]any }
-	Token   string // required as Bearer token for commands
-	EdgeID  string
-	Version string
+	// Discovery returns the latest scan (time, devices); nil when discovery is off.
+	Discovery func() (time.Time, any)
+	Token     string // required as Bearer token for commands
+	EdgeID    string
+	Version   string
 }
 
 // Handler returns the HTTP mux.
@@ -40,7 +42,16 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"uplink":      s.Uplink.Status(),
 		"devices":     s.Engine.Snapshots(),
 		"controllers": s.Gateway.Agents(),
+		"discovery":   s.discovery(),
 	})
+}
+
+func (s *Server) discovery() any {
+	if s.Discovery == nil {
+		return nil
+	}
+	at, list := s.Discovery()
+	return map[string]any{"time": at, "devices": list}
 }
 
 type commandReq struct {

@@ -307,6 +307,22 @@ func New(ctx context.Context, cfgs []DeviceConfig, drivers map[string]*driver.Dr
 	return e, errs
 }
 
+// Add starts a new device at run time (e.g. adopted from discovery).
+func (e *Engine) Add(ctx context.Context, c DeviceConfig, drv *driver.Driver, sink model.Sink) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, exists := e.devices[c.ID]; exists {
+		return fmt.Errorf("device %s already exists", c.ID)
+	}
+	dev, err := NewDevice(c, drv, sink)
+	if err != nil {
+		return err
+	}
+	e.devices[c.ID] = dev
+	go dev.Run(ctx)
+	return nil
+}
+
 // Snapshots lists every device.
 func (e *Engine) Snapshots() []Snapshot {
 	e.mu.RLock()

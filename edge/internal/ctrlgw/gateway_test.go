@@ -144,3 +144,41 @@ func TestCommandWhenOffline(t *testing.T) {
 		t.Fatalf("want ErrAgentOffline, got %v", err)
 	}
 }
+
+func TestPlainTokenLogin(t *testing.T) {
+	sink := &collect{}
+	g := New(Config{Listen: "127.0.0.1:0", PlainListen: "127.0.0.1:0", Agents: map[string]string{"rmc4-lab": "tok123", "other": "x"},
+		PlainAgents: map[string]string{"rmc4-lab": "127.0.0.1"}, Heartbeat: 30}, sink)
+	if _, err := g.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go g.Serve()
+	defer g.Close()
+	login := func(agent, token string) map[string]any {
+		c, err := net.Dial("tcp", g.PlainAddr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &fakeAgent{c: c, r: bufio.NewReader(c)}
+		a.read(t) // challenge
+		a.send(t, map[string]any{"t": "hello", "agent": agent, "platform": "crestron", "token": token})
+		return a.read(t)
+	}
+	if m := login("rmc4-lab", "tok123"); m["t"] != "welcome" {
+		t.Fatalf("valid token refused: %v", m)
+	}
+	if m := login("rmc4-lab", "wrong"); m["t"] != "error" {
+		t.Fatalf("wrong token accepted: %v", m)
+	}
+	if m := login("other", "x"); m["t"] != "error" {
+		t.Fatalf("agent not listed for plain login accepted: %v", m)
+	}
+	// Token login is refused on the TLS/HMAC listener.
+	c, _ := net.Dial("tcp", g.ln.Addr().String())
+	a := &fakeAgent{c: c, r: bufio.NewReader(c)}
+	a.read(t)
+	a.send(t, map[string]any{"t": "hello", "agent": "rmc4-lab", "token": "tok123"})
+	if m := a.read(t); m["t"] != "error" {
+		t.Fatalf("token accepted on main listener: %v", m)
+	}
+}

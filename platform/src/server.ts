@@ -109,6 +109,12 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
           .all(decodeURIComponent(hist[1]), limit) as { kind: string; body: string; time: string }[];
         return send(res, 200, rows.map((r) => ({ ...r, body: JSON.parse(r.body) })));
       }
+      if (m === 'GET' && path === '/api/discovery') {
+        const rows = db.prepare(`SELECT d.edge_id, d.ip, d.body, d.first_seen, d.last_seen,
+            (SELECT COUNT(*) FROM devices v WHERE v.edge_id = d.edge_id AND v.device_ref = 'disc-' || replace(d.ip, '.', '-')) AS adopted
+          FROM discovered d ORDER BY d.edge_id, d.last_seen DESC`).all() as Record<string, unknown>[];
+        return send(res, 200, rows.map((r) => ({ ...JSON.parse(String(r.body)), edge: r.edge_id, firstSeen: r.first_seen, lastSeen: r.last_seen, adopted: Number(r.adopted) > 0 })));
+      }
       if (m === 'GET' && path === '/api/controllers') {
         const rows = db.prepare('SELECT * FROM controllers ORDER BY id').all() as Record<string, unknown>[];
         return send(res, 200, rows.map((r) => ({ ...r, connected: r.connected === 1, health: JSON.parse(String(r.health)) })));

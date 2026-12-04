@@ -1,0 +1,255 @@
+/*******************************************************************************
+  VIGIL Agent for Crestron 4-Series processors (SIMPL+)
+  Pixora - VIGIL Controller Protocol v1, "LAN token" login (contracts/controller-protocol.md)
+
+  Connects out to the VIGIL edge on the LAN (default TCP 47801), logs in with the
+  agent token, reports processor health and room state, and turns VIGIL commands
+  into pulses the room program can use.
+
+  SIMPL+ cannot do TLS or HMAC, so this agent is accepted only on the edge's LAN-only
+  listener and only from this processor's IP address. For client sites use the
+  C# agent (controller-agents/crestron) compiled with the Crestron SDK.
+*******************************************************************************/
+
+#SYMBOL_NAME "VIGIL Agent"
+#HINT "Reports processor and room state to the VIGIL edge and receives commands"
+#DEFAULT_VOLATILE
+#ENABLE_STACK_CHECKING
+#ENABLE_TRACE
+
+#DEFINE_CONSTANT RXSIZE 4000
+
+DIGITAL_INPUT Room_Power_Fb;
+STRING_INPUT  Room_Source_Fb[32];
+
+DIGITAL_OUTPUT Connected;
+DIGITAL_OUTPUT Logged_In;
+DIGITAL_OUTPUT Room_Power_On;
+DIGITAL_OUTPUT Room_Power_Off;
+STRING_OUTPUT  Status_Text;
+STRING_OUTPUT  Last_Command;
+
+STRING_PARAMETER  Edge_Host[64];
+INTEGER_PARAMETER Edge_Port;
+STRING_PARAMETER  Agent_ID[32];
+STRING_PARAMETER  Agent_Token[64];
+
+TCP_CLIENT Client[RXSIZE];
+
+INTEGER welcomed;
+LONG_INTEGER seq;
+LONG_INTEGER uptimeSec;
+STRING rxLine[RXSIZE];
+STRING outMsg[RXSIZE];
+
+STRING_FUNCTION JStr(STRING s)
+{
+    RETURN ("\x22" + s + "\x22");
+}
+
+FUNCTION SendRaw(STRING s)
+{
+    SIGNED_INTEGER r;
+    IF (Connected)
+    {
+        r = SocketSend(Client, s + "\n");
+    }
+}
+
+// body = the message fields without braces; adds the sequence number
+FUNCTION SendSeq(STRING body)
+{
+    seq = seq + 1;
+    outMsg = "{" + body + ",\x22seq\x22:" + LtoA(seq) + "}";
+    SendRaw(outMsg);
+}
+
+STRING_FUNCTION GetField(STRING src, STRING key)
+{
+    INTEGER p, e;
+    STRING pat[64];
+
+    pat = "\x22" + key + "\x22:";
+    p = Find(pat, src);
+    IF (p = 0)
+    {
+        RETURN ("");
+    }
+    p = p + Len(pat);
+    IF (Mid(src, p, 1) = "\x22")
+    {
+        e = Find("\x22", src, p + 1);
+        IF (e = 0)
+        {
+            RETURN ("");
+        }
+        RETURN (Mid(src, p + 1, e - p - 1));
+    }
+    e = p;
+    WHILE ((e <= Len(src)) && (Mid(src, e, 1) <> ",") && (Mid(src, e, 1) <> "}"))
+    {
+        e = e + 1;
+    }
+    RETURN (Mid(src, p, e - p));
+}
+
+FUNCTION SendDevices()
+{
+    SendSeq("\x22t\x22:\x22devices\x22,\x22list\x22:[{\x22id\x22:\x22room\x22,\x22name\x22:\x22IPS Lab room\x22,\x22class\x22:\x22Other\x22,\x22port\x22:\x22program\x22,\x22vendor\x22:\x22Crestron\x22,\x22model\x22:\x22RMC4 room program\x22}]");
+}
+
+FUNCTION SendState()
+{
+    STRING pw[8];
+    IF (Room_Power_Fb)
+    {
+        pw = "on";
+    }
+    ELSE
+    {
+        pw = "off";
+    }
+    SendSeq("\x22t\x22:\x22state\x22,\x22dev\x22:\x22room\x22,\x22dp\x22:{\x22power\x22:" + JStr(pw) + ",\x22input\x22:" + JStr(Room_Source_Fb) + "}");
+}
+
+FUNCTION SendHeartbeat()
+{
+    SendSeq("\x22t\x22:\x22hb\x22,\x22health\x22:{\x22programState\x22:\x22running\x22,\x22uptimeSec\x22:" + LtoA(uptimeSec) + ",\x22agent\x22:\x22simpl+ 0.1.0\x22}");
+}
+
+FUNCTION Ack(STRING id, INTEGER ok, STRING why)
+{
+    STRING okText[8];
+    IF (ok)
+    {
+        okText = "true";
+    }
+    ELSE
+    {
+        okText = "false";
+    }
+    SendRaw("{\x22t\x22:\x22ack\x22,\x22id\x22:" + JStr(id) + ",\x22ok\x22:" + okText + ",\x22msg\x22:" + JStr(why) + "}");
+}
+
+FUNCTION HandleCommand(STRING ln)
+{
+    STRING id[32], dev[64], action[64];
+
+    id = GetField(ln, "id");
+    dev = GetField(ln, "dev");
+    action = GetField(ln, "action");
+    Last_Command = dev + " " + action;
+
+    IF ((dev = "room") && ((action = "room.power.on") || (action = "power.on")))
+    {
+        PULSE(50, Room_Power_On);
+        Ack(id, 1, "");
+    }
+    ELSE IF ((dev = "room") && ((action = "room.power.off") || (action = "power.off")))
+    {
+        PULSE(50, Room_Power_Off);
+        Ack(id, 1, "");
+    }
+    ELSE
+    {
+        Ack(id, 0, "unsupported");
+    }
+}
+
+FUNCTION HandleLine(STRING ln)
+{
+    STRING t[16];
+
+    t = GetField(ln, "t");
+    IF (t = "challenge")
+    {
+        SendRaw("{\x22t\x22:\x22hello\x22,\x22agent\x22:" + JStr(Agent_ID) + ",\x22platform\x22:\x22crestron\x22,\x22model\x22:\x22RMC4\x22,\x22agentVersion\x22:\x220.1.0-simpl\x22,\x22token\x22:" + JStr(Agent_Token) + "}");
+    }
+    ELSE IF (t = "welcome")
+    {
+        seq = AtoL(GetField(ln, "lastSeq"));
+        welcomed = 1;
+        Logged_In = 1;
+        Status_Text = "Logged in to VIGIL edge";
+        SendDevices();
+        SendState();
+        SendHeartbeat();
+    }
+    ELSE IF (t = "cmd")
+    {
+        HandleCommand(ln);
+    }
+    ELSE IF (t = "ping")
+    {
+        SendRaw("{\x22t\x22:\x22pong\x22}");
+    }
+    ELSE IF (t = "error")
+    {
+        Status_Text = "VIGIL edge refused login: " + GetField(ln, "code");
+    }
+}
+
+CHANGE Room_Power_Fb
+{
+    IF (welcomed)
+    {
+        SendState();
+    }
+}
+
+CHANGE Room_Source_Fb
+{
+    IF (welcomed)
+    {
+        SendState();
+    }
+}
+
+SOCKETCONNECT Client
+{
+    Connected = 1;
+    Status_Text = "Connected, logging in";
+}
+
+SOCKETDISCONNECT Client
+{
+    Connected = 0;
+    Logged_In = 0;
+    welcomed = 0;
+    Status_Text = "Disconnected, retrying";
+}
+
+SOCKETRECEIVE Client
+{
+    WHILE (Find("\n", Client.SocketRxBuf) > 0)
+    {
+        rxLine = Remove("\n", Client.SocketRxBuf);
+        HandleLine(rxLine);
+    }
+    IF (Len(Client.SocketRxBuf) > (RXSIZE - 100))
+    {
+        ClearBuffer(Client.SocketRxBuf);
+    }
+}
+
+FUNCTION Main()
+{
+    SIGNED_INTEGER r;
+
+    WaitForInitializationComplete();
+    welcomed = 0;
+    seq = 0;
+    uptimeSec = 0;
+    Status_Text = "Connecting to VIGIL edge";
+    r = SocketConnectClient(Client, Edge_Host, Edge_Port, 1);
+
+    WHILE (1)
+    {
+        Delay(3000);
+        uptimeSec = uptimeSec + 30;
+        IF (welcomed)
+        {
+            SendHeartbeat();
+        }
+    }
+}

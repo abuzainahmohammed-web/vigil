@@ -74,6 +74,13 @@
   <section class="card"><h2>Alerts</h2><div class="scroll"><table id="alerts"></table></div></section>
   <section class="card"><h2>Devices</h2><div class="scroll"><table id="devices"></table></div></section>
   <section class="card"><h2>Control processors</h2><div class="scroll"><table id="ctls"></table></div></section>
+  <section class="card">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center">
+      <h2 style="margin:0">Discovered on the network</h2>
+      <div><span class="muted" id="discInfo"></span> <button id="scanNow" class="primary">Scan now</button></div>
+    </div>
+    <div class="scroll" style="margin-top:10px"><table id="disc"></table></div>
+  </section>
 </main>
 <div class="toast" id="toast" role="status"></div>
 
@@ -105,7 +112,26 @@ function streamDot(d) {
 
 async function refresh() {
   try {
-    const [st, alerts, devices, ctls] = await Promise.all([api('GET', '/api/status'), api('GET', '/api/alerts'), api('GET', '/api/devices'), api('GET', '/api/controllers')]);
+    const [st, alerts, devices, ctls, disc] = await Promise.all([api('GET', '/api/status'), api('GET', '/api/alerts'), api('GET', '/api/devices'), api('GET', '/api/controllers'), api('GET', '/api/discovery')]);
+    window.__edges = [...new Set(disc.map((d) => d.edge))];
+    const last = disc.reduce((m, d) => (d.lastSeen > m ? d.lastSeen : m), '');
+    $('discInfo').textContent = disc.length ? `${disc.length} devices · last scan ${ago(last)}` : 'No scan results yet (the edge scans 15 s after it starts)';
+    const rank = (d) => (d.driver && !d.adopted ? 0 : d.kind && !d.kind.startsWith('Unknown') ? 1 : 2);
+    disc.sort((a, b) => rank(a) - rank(b));
+    $('disc').innerHTML = '<tr><th>Address</th><th>Device</th><th>Type</th><th>Open ports · services</th><th>Found by</th><th>VIGIL</th></tr>' +
+      (disc.length ? disc.map((d) => {
+        const title = d.name || d.hostname || d.ip;
+        const vm = [d.vendor, d.model].filter(Boolean).join(' ');
+        const extra = [d.details && d.details.httpTitle, d.details && d.details.sysDescr, d.details && d.details.tlsOrg].filter(Boolean)[0] || '';
+        let action = '<span class="muted">No driver yet</span>';
+        if (d.adopted) action = '<span class="pill ok">Monitored</span>';
+        else if (d.driver) action = `<button class="primary" data-add='${esc(JSON.stringify({ edge: d.edge, ip: d.ip, name: title, driver: d.driver, kind: d.kind }))}'>Add to VIGIL</button><div class="pts">${esc(d.driver)}</div>`;
+        return `<tr><td><strong>${esc(d.ip)}</strong><div class="pts">${esc(d.mac || '')}</div></td>
+          <td><strong>${esc(title)}</strong><div class="pts">${esc(vm)}${extra ? ' · ' + esc(String(extra).slice(0, 70)) : ''}</div></td>
+          <td>${esc(d.kind)}</td>
+          <td class="pts">${esc((d.openPorts || []).join(', '))}${(d.services || []).length ? '<br>' + esc(d.services.join(', ')) : ''}</td>
+          <td class="pts">${esc((d.sources || []).join(', '))}</td><td>${action}</td></tr>`;
+      }).join('') : '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>');
     const h = st.header;
     $('hdr').className = h.level;
     $('hdrchip').textContent = `${h.label} · ${h.critical} critical · ${h.warning} warning · ${h.info} info`;
@@ -144,6 +170,25 @@ document.addEventListener('click', async (ev) => {
   try {
     if (b.dataset.ack) { await api('POST', `/api/alerts/${b.dataset.ack}/ack`); refresh(); }
     if (b.dataset.res) { await api('POST', `/api/alerts/${b.dataset.res}/resolve`); refresh(); }
+    if (b.id === 'scanNow') {
+      for (const e of (window.__edges && window.__edges.length ? window.__edges : ['edge-lab-01'])) await api('POST', '/api/commands', { edge: e, device: 'edge', action: 'discovery.scan' });
+      toast('Scan started: results appear in about a minute.');
+      return;
+    }
+    if (b.dataset.add) {
+      const d = JSON.parse(b.dataset.add);
+      const id = 'disc-' + d.ip.replace(/\./g, '-');
+      const q = await api('POST', '/api/commands', { edge: d.edge, device: 'edge', action: 'device.add', args: { id, name: d.name, room: 'Discovered', driver: d.driver, host: d.ip } });
+      toast(`Adding ${d.name}…`);
+      for (let i = 0; i < 20; i++) {
+        await new Promise((ok) => setTimeout(ok, 1000));
+        const c = await api('GET', `/api/commands/${q.id}`);
+        if (c.status === 'ok') { toast(`${d.name} is now monitored`); refresh(); return; }
+        if (c.status === 'failed' || c.status === 'expired') { toast(`Could not add: ${c.result || c.status}`); return; }
+      }
+      toast('No answer from the edge yet.');
+      return;
+    }
     if (b.dataset.cmd) {
       const q = await api('POST', '/api/commands', { edge: b.dataset.edge, device: b.dataset.dev, action: b.dataset.cmd });
       toast(`${b.dataset.cmd} sent to ${b.dataset.dev}`);
