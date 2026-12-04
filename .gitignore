@@ -1,0 +1,6 @@
+edge/vigil-edge
+edge/data/
+bin/
+obj/
+*.exe
+node_modules/

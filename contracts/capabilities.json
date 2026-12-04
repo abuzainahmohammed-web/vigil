@@ -1,0 +1,41 @@
+{
+  "version": "0.1.0",
+  "dataPoints": {
+    "online": { "type": "boolean", "desc": "Device reachable" },
+    "power": { "type": "enum", "values": ["on", "off", "standby", "warming", "cooling", "unknown"] },
+    "input": { "type": "string", "desc": "Selected input, lower-case, e.g. hdmi1" },
+    "volume": { "type": "number", "unit": "%" },
+    "mute": { "type": "boolean" },
+    "signalPresent": { "type": "boolean" },
+    "temperature": { "type": "number", "unit": "C" },
+    "fanSpeed": { "type": "number", "unit": "rpm" },
+    "lightSourceHours": { "type": "number", "unit": "h" },
+    "firmware": { "type": "string" },
+    "errors": { "type": "string", "desc": "Vendor error code or list" },
+    "model": { "type": "string" },
+    "name": { "type": "string" },
+    "streamState": { "type": "enum", "values": ["live", "idle", "degraded", "down"] },
+    "bitrateKbps": { "type": "number", "unit": "kbit/s" },
+    "packetLossPct": { "type": "number", "unit": "%" },
+    "occupancy": { "type": "boolean" },
+    "cpuPct": { "type": "number", "unit": "%" },
+    "ramFreeKb": { "type": "number", "unit": "KiB" },
+    "uptime": { "type": "string" }
+  },
+  "deviceClasses": [
+    "Display", "Projector", "LEDProcessor", "VideoWallController", "Matrix",
+    "AVoIPEncoder", "AVoIPDecoder", "DSP", "Amplifier", "Microphone", "Codec", "Camera",
+    "CCTVCamera", "NVR", "Intercom", "ControlProcessor", "TouchPanel", "PDU", "UPS",
+    "NetworkSwitch", "WirelessAP", "Server", "MediaPlayer", "Sensor", "Lighting", "Shade",
+    "HVAC", "Lift", "Screen", "Other"
+  ],
+  "actions": {
+    "power.on": {}, "power.off": {}, "power.toggle": {},
+    "input.select": { "args": { "input": "string" } },
+    "volume.set": { "args": { "level": "number" } },
+    "mute.on": {}, "mute.off": {},
+    "preset.recall": { "args": { "preset": "string" } },
+    "device.reboot": {},
+    "room.power.on": {}, "room.power.off": {}
+  }
+}

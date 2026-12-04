@@ -1,0 +1,286 @@
+// Package engine runs drivers against devices: it polls on schedule, keeps the
+// latest data points, executes commands, and reports changes to a sink.
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"sync"
+	"time"
+
+	"github.com/pixora/vigil/edge/internal/driver"
+	"github.com/pixora/vigil/edge/internal/model"
+	"github.com/pixora/vigil/edge/internal/transport"
+)
+
+// DeviceConfig is one device instance on site.
+type DeviceConfig struct {
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Room       string         `json:"room"`
+	Driver     string         `json:"driver"`
+	Host       string         `json:"host,omitempty"`
+	Port       int            `json:"port,omitempty"`
+	SerialPath string         `json:"serialPath,omitempty"`
+	Baud       int            `json:"baud,omitempty"`
+	Params     map[string]any `json:"params,omitempty"`
+}
+
+// Device is a running device.
+type Device struct {
+	cfg    DeviceConfig
+	drv    *driver.Driver
+	conn   *transport.Conn
+	sink   model.Sink
+	params map[string]any
+
+	mu      sync.RWMutex
+	points  map[string]any
+	online  bool
+	alerted bool // offline alert already sent for this outage
+	lastErr string
+	seen    time.Time
+}
+
+// Snapshot is what the local UI and API show.
+type Snapshot struct {
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Room     string         `json:"room"`
+	Driver   string         `json:"driver"`
+	Vendor   string         `json:"vendor"`
+	Class    string         `json:"class"`
+	Online   bool           `json:"online"`
+	LastSeen time.Time      `json:"lastSeen"`
+	Error    string         `json:"error,omitempty"`
+	Points   map[string]any `json:"points"`
+	Commands []string       `json:"commands"`
+}
+
+// NewDevice binds a config to its driver.
+func NewDevice(cfg DeviceConfig, drv *driver.Driver, sink model.Sink) (*Device, error) {
+	params := map[string]any{}
+	for k, p := range drv.Params {
+		if p.Default != nil {
+			params[k] = p.Default
+		}
+	}
+	maps.Copy(params, cfg.Params)
+
+	opt := transport.Options{
+		Kind:       drv.Transport.Type,
+		EOL:        drv.Transport.EOL,
+		ReadMode:   drv.Transport.Read,
+		Timeout:    time.Duration(drv.Transport.TimeoutMs) * time.Millisecond,
+		Persistent: drv.Transport.Persistent == nil || *drv.Transport.Persistent,
+		Auth:       drv.Transport.Auth,
+	}
+	if pw, ok := params["password"].(string); ok {
+		opt.Password = pw
+	}
+	switch drv.Transport.Type {
+	case "tcp":
+		port := cfg.Port
+		if port == 0 {
+			port = drv.Transport.Port
+		}
+		if cfg.Host == "" || port == 0 {
+			return nil, fmt.Errorf("device %s: host and port are required", cfg.ID)
+		}
+		opt.Address = fmt.Sprintf("%s:%d", cfg.Host, port)
+	case "serial":
+		opt.SerialPath = cfg.SerialPath
+		opt.Baud = cfg.Baud
+		if opt.Baud == 0 {
+			opt.Baud = drv.Transport.Baud
+		}
+		if opt.SerialPath == "" || opt.Baud == 0 {
+			return nil, fmt.Errorf("device %s: serialPath and baud are required", cfg.ID)
+		}
+	}
+	return &Device{cfg: cfg, drv: drv, conn: transport.New(opt), sink: sink, params: params, points: map[string]any{}}, nil
+}
+
+// Run polls until ctx is cancelled. Each poll runs on its own interval.
+func (d *Device) Run(ctx context.Context) {
+	next := make([]time.Time, len(d.drv.Polls))
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	defer d.conn.Close()
+	for {
+		now := time.Now()
+		for i := range d.drv.Polls {
+			if now.Before(next[i]) {
+				continue
+			}
+			p := &d.drv.Polls[i]
+			next[i] = now.Add(p.Interval())
+			d.poll(p)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (d *Device) poll(p *driver.Poll) {
+	resp, err := d.exchange(p.Send)
+	if err != nil {
+		d.setOffline(err)
+		return
+	}
+	pts, ok := p.Extract(resp)
+	if !ok {
+		d.mu.Lock()
+		d.lastErr = fmt.Sprintf("unexpected reply %q to %q", resp, p.Send)
+		d.mu.Unlock()
+		return
+	}
+	d.update(pts)
+}
+
+func (d *Device) exchange(tmpl string) (string, error) {
+	rendered, err := driver.Render(tmpl, d.params)
+	if err != nil {
+		return "", err
+	}
+	req, err := d.drv.Encode(rendered)
+	if err != nil {
+		return "", err
+	}
+	b, err := d.conn.Exchange(req)
+	if err != nil {
+		return "", err
+	}
+	return d.drv.Decode(b), nil
+}
+
+// Command runs a named action such as "power.off".
+func (d *Device) Command(action string, args map[string]any) error {
+	c, ok := d.drv.Commands[action]
+	if !ok {
+		return fmt.Errorf("unsupported action %q for driver %s", action, d.drv.ID)
+	}
+	values := maps.Clone(d.params)
+	maps.Copy(values, args)
+	rendered, err := driver.Render(c.Send, values)
+	if err != nil {
+		return err
+	}
+	req, err := d.drv.Encode(rendered)
+	if err != nil {
+		return err
+	}
+	b, err := d.conn.Exchange(req)
+	if err != nil {
+		d.setOffline(err)
+		return err
+	}
+	if resp := d.drv.Decode(b); !c.Matches(resp) {
+		return fmt.Errorf("device refused %s: %q", action, resp)
+	}
+	d.sink.Put(model.Record{Kind: "event", Source: "driver", Device: d.cfg.ID, Severity: model.Info,
+		Code: "command.ok", Message: action, Time: time.Now().UTC()})
+	return nil
+}
+
+func (d *Device) update(pts map[string]any) {
+	d.mu.Lock()
+	wasOnline := d.online
+	changed := map[string]any{}
+	for k, v := range pts {
+		if old, ok := d.points[k]; !ok || old != v {
+			changed[k] = v
+			d.points[k] = v
+		}
+	}
+	d.online, d.seen, d.lastErr, d.alerted = true, time.Now().UTC(), "", false
+	d.mu.Unlock()
+
+	if !wasOnline {
+		changed["online"] = true
+	}
+	if len(changed) > 0 {
+		d.sink.Put(model.Record{Kind: "state", Source: "driver", Device: d.cfg.ID, Points: changed, Time: time.Now().UTC()})
+	}
+}
+
+func (d *Device) setOffline(err error) {
+	d.mu.Lock()
+	notify := !d.alerted // covers devices that never came online after install
+	d.online, d.lastErr, d.alerted = false, err.Error(), true
+	d.mu.Unlock()
+	if notify {
+		d.sink.Put(model.Record{Kind: "state", Source: "driver", Device: d.cfg.ID, Points: map[string]any{"online": false}, Time: time.Now().UTC()})
+		d.sink.Put(model.Record{Kind: "event", Source: "driver", Device: d.cfg.ID, Severity: model.Warning,
+			Code: "device.offline", Message: err.Error(), Time: time.Now().UTC()})
+	}
+}
+
+// Snapshot returns the current view of the device.
+func (d *Device) Snapshot() Snapshot {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	cmds := make([]string, 0, len(d.drv.Commands))
+	for k := range d.drv.Commands {
+		cmds = append(cmds, k)
+	}
+	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Vendor: d.drv.Vendor,
+		Class: d.drv.Class, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
+}
+
+// Engine owns all driver-based devices on the site.
+type Engine struct {
+	mu      sync.RWMutex
+	devices map[string]*Device
+}
+
+// New starts every device. Devices whose driver is missing are reported, not fatal.
+func New(ctx context.Context, cfgs []DeviceConfig, drivers map[string]*driver.Driver, sink model.Sink) (*Engine, []error) {
+	e := &Engine{devices: map[string]*Device{}}
+	var errs []error
+	for _, c := range cfgs {
+		drv, ok := drivers[c.Driver]
+		if !ok {
+			errs = append(errs, fmt.Errorf("device %s: driver %q not installed (request it in the Driver Library)", c.ID, c.Driver))
+			continue
+		}
+		dev, err := NewDevice(c, drv, sink)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		e.devices[c.ID] = dev
+		go dev.Run(ctx)
+	}
+	return e, errs
+}
+
+// Snapshots lists every device.
+func (e *Engine) Snapshots() []Snapshot {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]Snapshot, 0, len(e.devices))
+	for _, d := range e.devices {
+		out = append(out, d.Snapshot())
+	}
+	return out
+}
+
+// ErrNoDevice is returned for unknown device ids.
+var ErrNoDevice = errors.New("no such device")
+
+// Command routes an action to a driver-based device.
+func (e *Engine) Command(id, action string, args map[string]any) error {
+	e.mu.RLock()
+	d, ok := e.devices[id]
+	e.mu.RUnlock()
+	if !ok {
+		return ErrNoDevice
+	}
+	return d.Command(action, args)
+}

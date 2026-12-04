@@ -1,0 +1,26 @@
+{
+  "id": "samsung.mdc.display",
+  "vendor": "Samsung",
+  "family": "Professional displays (MDC protocol)",
+  "models": ["QM series", "QB series", "QH series", "VM series"],
+  "class": "Display",
+  "version": "0.1.0",
+  "status": "draft",
+  "sources": ["Samsung MDC protocol document (verify command IDs per model before certifying)"],
+  "params": {
+    "displayId": { "type": "int", "label": "MDC display ID (0-224)", "default": 0 }
+  },
+  "transport": { "type": "tcp", "port": 1515, "encoding": "hex", "read": "idle", "timeoutMs": 2000 },
+  "checksum": { "type": "sum8", "from": 1 },
+  "polls": [
+    { "every": "30s", "send": "AA 11 {displayId:02X} 00", "expect": "^AAFF[0-9A-F]{2}034111([0-9A-F]{2})",
+      "map": { "power": { "group": 1, "enum": { "00": "off", "01": "on" } } } },
+    { "every": "60s", "send": "AA 14 {displayId:02X} 00", "expect": "^AAFF[0-9A-F]{2}034114([0-9A-F]{2})",
+      "map": { "input": { "group": 1, "enum": { "21": "hdmi1", "23": "hdmi2", "31": "hdmi3", "33": "hdmi4", "25": "displayport", "60": "magicinfo" } } } }
+  ],
+  "commands": {
+    "power.on": { "send": "AA 11 {displayId:02X} 01 01" },
+    "power.off": { "send": "AA 11 {displayId:02X} 01 00" },
+    "input.select": { "send": "AA 14 {displayId:02X} 01 {input}", "args": { "input": "hex byte, e.g. 21 for HDMI1" } }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pixora.io/vigil/driver.schema.json",
+  "title": "VIGIL declarative driver package",
+  "type": "object",
+  "required": ["id", "vendor", "family", "class", "version", "status", "transport", "polls", "commands"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]+$" },
+    "vendor": { "type": "string" },
+    "family": { "type": "string" },
+    "models": { "type": "array", "items": { "type": "string" } },
+    "class": { "type": "string" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+    "status": { "enum": ["requested", "draft", "beta", "certified", "community"] },
+    "firmware": { "type": "string", "description": "Supported firmware range" },
+    "sources": { "type": "array", "items": { "type": "string" }, "description": "Protocol documents used" },
+    "params": {
+      "type": "object",
+      "description": "Per-device settings the installer fills in (e.g. displayId, password)",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "type": { "enum": ["string", "int", "secret"] },
+          "default": {},
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["tcp", "serial"] },
+        "port": { "type": "integer" },
+        "baud": { "type": "integer" },
+        "encoding": { "enum": ["ascii", "hex"], "default": "ascii" },
+        "eol": { "type": "string", "description": "Line ending sent and expected for ascii" },
+        "read": { "enum": ["line", "idle"], "default": "line", "description": "line = until eol; idle = until 120 ms of silence (binary)" },
+        "timeoutMs": { "type": "integer", "default": 2000 },
+        "auth": { "enum": ["none", "pjlink"], "default": "none" },
+        "persistent": { "type": "boolean", "default": true }
+      }
+    },
+    "checksum": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["sum8"] },
+        "from": { "type": "integer", "description": "First byte index included" }
+      }
+    },
+    "polls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["every", "send", "expect", "map"],
+        "properties": {
+          "every": { "type": "string", "description": "Go duration, e.g. 30s" },
+          "send": { "type": "string", "description": "ascii text or hex template; {param} placeholders" },
+          "expect": { "type": "string", "description": "Regex on the response (hex string for hex encoding)" },
+          "map": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["group"],
+              "properties": {
+                "group": { "type": "integer" },
+                "type": { "enum": ["string", "int", "bool"] },
+                "enum": { "type": "object", "additionalProperties": { "type": "string" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "commands": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["send"],
+        "properties": {
+          "send": { "type": "string" },
+          "expect": { "type": "string" },
+          "args": { "type": "object" }
+        }
+      }
+    }
+  }
+}

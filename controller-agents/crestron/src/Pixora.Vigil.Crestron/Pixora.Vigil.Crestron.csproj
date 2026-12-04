@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Crestron 4-Series program library (.NET 6). Requires 4-Series firmware 2.8003 or later
+    for .NET 6 / NuGet-based SIMPL# Pro builds.
+    Set the Crestron SDK package version to the one installed on the IPS build workstation.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Pixora.Vigil.Crestron</AssemblyName>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Crestron.SimplSharp.SDK.ProgramLibrary" Version="*" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Pixora.Vigil.Agent\Pixora.Vigil.Agent.csproj" />
+  </ItemGroup>
+</Project>

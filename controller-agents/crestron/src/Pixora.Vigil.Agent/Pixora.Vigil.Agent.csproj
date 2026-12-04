@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platform-neutral VCP v1 client. No Crestron dependency, so it can be unit-tested anywhere. -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Pixora.Vigil.Agent</AssemblyName>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

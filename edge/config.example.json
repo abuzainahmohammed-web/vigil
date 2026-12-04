@@ -1,0 +1,39 @@
+{
+  "edgeId": "edge-dxb-hq-01",
+  "dataDir": "./data",
+  "retentionDays": 30,
+  "driversDir": "../drivers",
+  "httpListen": "127.0.0.1:8080",
+  "localToken": "change-me-local",
+  "uplink": {
+    "url": "",
+    "token": ""
+  },
+  "controllers": {
+    "listen": "0.0.0.0:47800",
+    "certFile": "",
+    "keyFile": "",
+    "heartbeat": 30,
+    "agents": {
+      "cp4-sim": "change-me"
+    }
+  },
+  "devices": [
+    {
+      "id": "proj-townhall-10",
+      "name": "Town hall projector",
+      "room": "Town hall 10",
+      "driver": "generic.pjlink.class1",
+      "host": "10.10.30.21",
+      "params": { "password": "" }
+    },
+    {
+      "id": "display-reception",
+      "name": "Reception display",
+      "room": "Reception",
+      "driver": "samsung.mdc.display",
+      "host": "10.10.30.40",
+      "params": { "displayId": 1 }
+    }
+  ]
+}
