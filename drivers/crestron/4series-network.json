@@ -1,0 +1,13 @@
+{
+  "id": "crestron.4series.network",
+  "vendor": "Crestron",
+  "family": "4-Series control processors (network reachability, no agent)",
+  "models": ["CP4", "CP4N", "MC4", "MC4-R", "RMC4", "PRO4", "AV4", "DIN-AP4"],
+  "class": "ControlProcessor",
+  "version": "0.1.0",
+  "status": "beta",
+  "sources": ["Standard Crestron service ports: CIP 41794, secure CIP 41796, SSH 22, HTTPS 443"],
+  "transport": { "type": "tcpcheck", "ports": [41794, 41796, 22, 443], "interval": "30s", "timeoutMs": 2000 },
+  "polls": [],
+  "commands": {}
+}

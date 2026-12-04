@@ -1,0 +1,3 @@
+[
+  { "id": "rmc4-lab-net", "name": "RMC4 control processor", "room": "IPS Lab", "driver": "crestron.4series.network", "host": "192.168.1.102" }
+]

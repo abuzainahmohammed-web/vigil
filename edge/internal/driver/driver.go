@@ -48,6 +48,9 @@ type Transport struct {
 	TimeoutMs  int    `json:"timeoutMs"`
 	Auth       string `json:"auth"`
 	Persistent *bool  `json:"persistent"`
+	// tcpcheck only: ports to probe and how often
+	Ports    []int  `json:"ports"`
+	Interval string `json:"interval"`
 }
 
 type Checksum struct {

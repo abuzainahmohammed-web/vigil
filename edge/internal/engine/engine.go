@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -81,6 +84,10 @@ func NewDevice(cfg DeviceConfig, drv *driver.Driver, sink model.Sink) (*Device, 
 		opt.Password = pw
 	}
 	switch drv.Transport.Type {
+	case "tcpcheck":
+		if cfg.Host == "" || len(drv.Transport.Ports) == 0 {
+			return nil, fmt.Errorf("device %s: host is required (and the driver must list ports)", cfg.ID)
+		}
 	case "tcp":
 		port := cfg.Port
 		if port == 0 {
@@ -105,6 +112,10 @@ func NewDevice(cfg DeviceConfig, drv *driver.Driver, sink model.Sink) (*Device, 
 
 // Run polls until ctx is cancelled. Each poll runs on its own interval.
 func (d *Device) Run(ctx context.Context) {
+	if d.drv.Transport.Type == "tcpcheck" {
+		d.runCheck(ctx)
+		return
+	}
 	next := make([]time.Time, len(d.drv.Polls))
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
@@ -123,6 +134,42 @@ func (d *Device) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// runCheck probes TCP ports for devices that are monitored by reachability only
+// (e.g. a control processor before its VIGIL agent is loaded).
+func (d *Device) runCheck(ctx context.Context) {
+	iv, err := time.ParseDuration(d.drv.Transport.Interval)
+	if err != nil || iv < 5*time.Second {
+		iv = 30 * time.Second
+	}
+	timeout := time.Duration(d.drv.Transport.TimeoutMs) * time.Millisecond
+	for {
+		var open []string
+		var best time.Duration
+		for _, p := range d.drv.Transport.Ports {
+			start := time.Now()
+			c, err := net.DialTimeout("tcp", net.JoinHostPort(d.cfg.Host, strconv.Itoa(p)), timeout)
+			if err == nil {
+				c.Close()
+				rtt := time.Since(start)
+				if best == 0 || rtt < best {
+					best = rtt
+				}
+				open = append(open, strconv.Itoa(p))
+			}
+		}
+		if len(open) == 0 {
+			d.setOffline(fmt.Errorf("no answer on ports %v", d.drv.Transport.Ports))
+		} else {
+			d.update(map[string]any{"openPorts": strings.Join(open, ","), "latencyMs": best.Milliseconds()})
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(iv):
 		}
 	}
 }

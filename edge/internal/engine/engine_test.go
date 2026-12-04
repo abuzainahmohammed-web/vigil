@@ -174,3 +174,38 @@ func waitFor(t *testing.T, cond func() bool) {
 	}
 	t.Fatal("condition not met in time")
 }
+
+func TestTCPCheck(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	var pn int
+	for _, ch := range port {
+		pn = pn*10 + int(ch-'0')
+	}
+	drv, err := driver.Parse([]byte(`{"id":"t.check","vendor":"T","family":"T","class":"ControlProcessor","version":"0.1.0","status":"beta",
+		"transport":{"type":"tcpcheck","ports":[1,` + port + `],"interval":"5s","timeoutMs":500},"polls":[],"commands":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	eng, errs := New(ctx, []DeviceConfig{{ID: "rmc4", Driver: drv.ID, Host: "127.0.0.1"}}, map[string]*driver.Driver{drv.ID: drv}, &collect{})
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	waitFor(t, func() bool { s := eng.Snapshots()[0]; return s.Online && s.Points["openPorts"] == port })
+	_ = pn
+}

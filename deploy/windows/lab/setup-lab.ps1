@@ -86,6 +86,15 @@ try {
       ConvertTo-Json | Set-Content -Encoding ascii "$root\rmc4-agent.json"
   }
 
+  # Device list shipped with the kit (lab\devices.json) replaces the edge's list
+  if (Test-Path "$PSScriptRoot\devices.json") {
+    $j = Get-Content $cfgPath -Raw | ConvertFrom-Json
+    $list = Get-Content "$PSScriptRoot\devices.json" -Raw | ConvertFrom-Json
+    $j.devices = @($list | ForEach-Object { $_ })
+    $j | ConvertTo-Json -Depth 8 | Set-Content -Encoding ascii $cfgPath
+    Write-Host "Device list applied: $($j.devices.Count) device(s)"
+  }
+
   # 5. Firewall (LAN only) and the background runner
   Step "Firewall and startup task"
   New-NetFirewallRule -DisplayName "VIGIL controller agents (TCP 47800)" -Direction Inbound -Protocol TCP -LocalPort 47800 -Action Allow -Profile Domain,Private -ErrorAction SilentlyContinue | Out-Null

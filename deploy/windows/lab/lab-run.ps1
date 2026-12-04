@@ -40,12 +40,22 @@ function Set-EdgeUplink($url) {
   return $false
 }
 
+# Updates dropped by an administrator:
+#   update\vigil-edge.exe      new edge build
+#   update\drivers\...         new or changed drivers
+#   update\devices.json        replaces the edge's device list (JSON array)
+#   update\restart-edge.flag   restart the edge (e.g. after editing edge.json)
+# The folder keeps ProgramData's default permissions: only administrators can write to it.
+$upd = "$root\update"
+New-Item -ItemType Directory -Force -Path $upd | Out-Null
+function Stop-Edge { if ($script:e -and -not $script:e.HasExited) { Stop-Process -Id $script:e.Id -Force; Start-Sleep 1 }; $script:e = $null }
+
 Log "runner starting"
 $p = Start-Platform; Log "platform pid $($p.Id)"
 Start-Sleep 3
 $t = Start-Tunnel; Log "tunnel pid $($t.Id)"
 $url = $null
-$e = $null
+$script:e = $null
 
 while ($true) {
   if ($p.HasExited) { Log "platform exited ($($p.ExitCode)), restarting"; $p = Start-Platform }
@@ -62,6 +72,29 @@ while ($true) {
       if ((Set-EdgeUplink $url) -and $e -and -not $e.HasExited) { Log "uplink changed, restarting edge"; Stop-Process -Id $e.Id -Force; $e = $null }
     }
   }
+  if (Test-Path "$upd\vigil-edge.exe") {
+    Log "installing new edge build"; Stop-Edge
+    Move-Item -Force "$upd\vigil-edge.exe" $edge
+  }
+  if (Test-Path "$upd\drivers") {
+    Log "installing updated drivers"; Stop-Edge
+    Copy-Item -Recurse -Force "$upd\drivers\*" "$root\edge\drivers\"
+    Remove-Item -Recurse -Force "$upd\drivers"
+  }
+  if (Test-Path "$upd\devices.json") {
+    Log "applying new device list"; Stop-Edge
+    try {
+      $j = Get-Content $cfg -Raw | ConvertFrom-Json
+      $list = Get-Content "$upd\devices.json" -Raw | ConvertFrom-Json
+      $j.devices = @($list | ForEach-Object { $_ })
+      $j | ConvertTo-Json -Depth 8 | Set-Content -Encoding ascii $cfg
+    } catch { Log "device list rejected: $($_.Exception.Message)" }
+    Remove-Item -Force "$upd\devices.json"
+  }
+  if (Test-Path "$upd\restart-edge.flag") {
+    Log "restart requested"; Remove-Item -Force "$upd\restart-edge.flag"; Stop-Edge
+  }
+
   # Start the edge once the link is known (or after 60 s fall back to the local platform address)
   if ((-not $e -or $e.HasExited) -and ($url -or ((Get-Date) - (Get-Process -Id $PID).StartTime).TotalSeconds -gt 60)) {
     if (-not $url) { Set-EdgeUplink "http://127.0.0.1:8443" | Out-Null; Log "no public link yet, edge uses the local address" }
