@@ -36,20 +36,11 @@ namespace Pixora.Vigil.Crestron
             {
                 // ... existing room program setup creates _display on ComPorts[1] ...
 
-                _vigil = new VigilAgent(new VigilAgentSettings
-                {
-                    // In production read these from a config file under /user/vigil/ so the
-                    // secret is never compiled into the program.
-                    EdgeHost = "10.10.20.5",
-                    EdgePort = 47800,
-                    AgentId = "cp4-boardroom-14",
-                    Secret = "<issued when the agent is enrolled in VIGIL>",
-                    UseTls = true,
-                    PinnedCertSha256 = "<edge certificate SHA-256>",
-                    Model = "CP4N",
-                    Firmware = InitialParametersClass.FirmwareVersion,
-                    SeqFile = "/user/vigil/seq.txt"
-                })
+                // Settings live in /user/vigil/agent.json (see agent.example.json) so the secret
+                // is not compiled into the program and can be changed without recompiling.
+                var settings = VigilAgentSettings.FromFile("/user/vigil/agent.json");
+                if (string.IsNullOrEmpty(settings.Firmware)) settings.Firmware = InitialParametersClass.FirmwareVersion;
+                _vigil = new VigilAgent(settings)
                 {
                     HealthProvider = CrestronHealth.Read,
                     Log = msg => ErrorLog.Notice(msg)

@@ -1,0 +1,12 @@
+{
+  "name": "@pixora/vigil-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VIGIL platform v0.1: ingest, device registry, alerts, commands, API and web dashboard. Zero dependencies.",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node --no-warnings src/main.ts serve",
+    "test": "node --no-warnings --test test/platform.test.ts"
+  }
+}

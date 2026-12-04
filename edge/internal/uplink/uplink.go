@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -22,12 +23,15 @@ import (
 
 // Config for the uplink. An empty URL means "offline site": records stay local.
 type Config struct {
-	URL        string `json:"url"`   // e.g. https://ksa.vigil.pixora.io/v1/ingest
+	URL        string `json:"url"`   // platform base URL, e.g. https://ksa.vigil.pixora.io or http://10.0.0.5:8443
 	Token      string `json:"token"` // edge enrolment token
 	EdgeID     string `json:"edgeId"`
 	CursorFile string `json:"cursorFile"`
 	BatchSize  int    `json:"batchSize"`
 }
+
+// Version is reported to the platform with every batch.
+var Version = "dev"
 
 // Uplink state is readable for the local UI.
 type Uplink struct {
@@ -85,9 +89,10 @@ func (u *Uplink) once(ctx context.Context) (int, error) {
 	}
 	body, _ := json.Marshal(struct {
 		Edge    string         `json:"edge"`
+		Version string         `json:"version"`
 		Records []model.Record `json:"records"`
-	}{u.cfg.EdgeID, recs})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, u.cfg.URL, bytes.NewReader(body))
+	}{u.cfg.EdgeID, Version, recs})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(u.cfg.URL, "/")+"/v1/ingest", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+u.cfg.Token)
 	resp, err := u.client.Do(req)
@@ -123,4 +128,63 @@ func sleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(d):
 	}
+}
+
+// Dispatcher runs a command on a device the edge knows ("proj-1" or "agent/device").
+type Dispatcher func(device, action string, args map[string]any) error
+
+type queuedCommand struct {
+	ID     int64          `json:"id"`
+	Device string         `json:"device"`
+	Action string         `json:"action"`
+	Args   map[string]any `json:"args"`
+}
+
+// RunCommands long-polls the platform for commands and reports each result.
+// The edge only makes outbound requests, so it works behind NAT and client firewalls.
+func (u *Uplink) RunCommands(ctx context.Context, do Dispatcher) {
+	if u.cfg.URL == "" {
+		return
+	}
+	base := strings.TrimRight(u.cfg.URL, "/")
+	long := &http.Client{Timeout: 40 * time.Second}
+	backoff := time.Second
+	for ctx.Err() == nil {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/edge/commands?wait=25", nil)
+		req.Header.Set("Authorization", "Bearer "+u.cfg.Token)
+		resp, err := long.Do(req)
+		if err != nil || resp.StatusCode/100 != 2 {
+			if resp != nil {
+				resp.Body.Close()
+			}
+			sleep(ctx, backoff)
+			backoff = min(backoff*2, time.Minute)
+			continue
+		}
+		backoff = time.Second
+		var out struct {
+			Commands []queuedCommand `json:"commands"`
+		}
+		json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		for _, c := range out.Commands {
+			go u.execute(ctx, base, c, do)
+		}
+	}
+}
+
+func (u *Uplink) execute(ctx context.Context, base string, c queuedCommand, do Dispatcher) {
+	err := do(c.Device, c.Action, c.Args)
+	res := map[string]any{"ok": err == nil, "message": ""}
+	if err != nil {
+		res["message"] = err.Error()
+	}
+	b, _ := json.Marshal(res)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/v1/edge/commands/%d/result", base, c.ID), bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+u.cfg.Token)
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := u.client.Do(req); err == nil {
+		resp.Body.Close()
+	}
+	log.Printf("command %d %s on %s: ok=%v %v", c.ID, c.Action, c.Device, err == nil, err)
 }

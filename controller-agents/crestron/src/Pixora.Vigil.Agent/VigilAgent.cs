@@ -41,6 +41,17 @@ namespace Pixora.Vigil.Agent
         /// <summary>File that keeps the sequence counter across reboots, e.g. /user/vigil/seq.txt.</summary>
         public string SeqFile { get; set; } = "";
         public int MaxBuffered { get; set; } = 2000;
+
+        /// <summary>
+        /// Loads settings from a JSON file (e.g. /user/vigil/agent.json) so the secret is never
+        /// compiled into the program. Property names match this class (case-insensitive).
+        /// </summary>
+        public static VigilAgentSettings FromFile(string path)
+        {
+            var s = JsonSerializer.Deserialize<VigilAgentSettings>(File.ReadAllText(path),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            return s ?? throw new InvalidDataException("empty VIGIL agent settings file");
+        }
     }
 
     /// <summary>A command from VIGIL, raised to the room program.</summary>

@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -39,12 +41,22 @@ type config struct {
 
 func main() {
 	path := flag.String("config", "/etc/vigil/edge.json", "configuration file")
+	genCert := flag.String("gen-cert", "", "write a self-signed TLS certificate for the controller gateway to <dir> and exit")
+	certHost := flag.String("cert-host", "", "IP address or DNS name the controllers use to reach this edge (with -gen-cert)")
 	flag.Parse()
+	if *genCert != "" {
+		if err := generateCert(*genCert, *certHost); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	uplink.Version = version
 
 	b, err := os.ReadFile(*path)
 	if err != nil {
 		log.Fatalf("read config: %v", err)
 	}
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) // Windows PowerShell writes a UTF-8 BOM
 	var cfg config
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		log.Fatalf("parse config: %v", err)
@@ -99,6 +111,36 @@ func main() {
 
 	up := uplink.New(cfg.Uplink, st)
 	go up.Run(ctx)
+	go up.RunCommands(ctx, func(device, action string, args map[string]any) error {
+		if agent, dev, ok := strings.Cut(device, "/"); ok {
+			return gw.Command(agent, dev, action, args, 10*time.Second)
+		}
+		return eng.Command(device, action, args)
+	})
+
+	// Tell the platform the names, rooms and types of driver devices (on start and every 10 min).
+	go func() {
+		publish := func() {
+			var list []map[string]any
+			for _, d := range eng.Snapshots() {
+				list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor})
+			}
+			if len(list) > 0 {
+				st.Put(model.Record{Kind: "devices", Source: "driver", Data: list})
+			}
+		}
+		publish()
+		t := time.NewTicker(10 * time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				publish()
+			}
+		}
+	}()
 
 	go func() {
 		t := time.NewTicker(time.Hour)

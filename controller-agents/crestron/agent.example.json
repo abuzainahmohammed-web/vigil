@@ -1,0 +1,11 @@
+{
+  // Copy to /user/vigil/agent.json on the processor (e.g. with Crestron Toolbox file manager).
+  "EdgeHost": "192.168.1.20",
+  "EdgePort": 47800,
+  "AgentId": "rmc4-lab",
+  "Secret": "<secret printed by install-edge.ps1 for rmc4-lab>",
+  "UseTls": true,
+  "PinnedCertSha256": "<SHA-256 printed by install-edge.ps1 / vigil-edge -gen-cert>",
+  "Model": "RMC4",
+  "SeqFile": "/user/vigil/seq.txt"
+}

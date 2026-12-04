@@ -205,3 +205,10 @@ func (d deadlineConn) Write(p []byte) (int, error) {
 	d.Conn.SetReadDeadline(time.Now().Add(d.timeout))
 	return d.Conn.Write(p)
 }
+
+// timeoutError is returned by serial backends when no byte arrives in time.
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "serial: read timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }

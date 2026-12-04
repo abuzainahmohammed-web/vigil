@@ -15,10 +15,29 @@ Architecture Spec" document.
 | `drivers/` | Declarative device drivers, one folder per vendor | PJLink (beta), Samsung MDC (draft) |
 | `controller-agents/crestron/` | Crestron 4-Series agent (C#, .NET 6) | Written, needs build and test on a processor |
 | `tools/agent-sim/` | Simulated controller agent for testing edges without hardware | Working |
-| `platform/` | Cloud / on-prem services | Next |
-| `web/`, `mobile/` | Web app and mobile app | Next (UI prototype exists as a design canvas) |
+| `platform/` | Platform v0.1: ingest, device registry, alerts, status header, commands, API, web dashboard (Node.js 22, zero dependencies) | Working and tested; SQLite test server |
+| `deploy/windows/` | Install scripts for Windows test PCs (platform and edge) | Ready for the IPS lab test |
+| `docs/site-test-plan.md` | Step-by-step lab test with the Crestron RMC4 | Ready |
+| `mobile/` | Mobile app | Next (UI prototype exists as a design canvas) |
 
-## Quick start (edge on a laptop, no hardware)
+## Lab test on Windows PCs and a Crestron RMC4
+
+Follow `docs/site-test-plan.md`. Ready-built edge binaries are attached to each GitHub release;
+to build them yourself: `cd edge && GOOS=windows GOARCH=amd64 go build -o vigil-edge-windows-amd64.exe ./cmd/vigil-edge`.
+
+## Quick start (platform + edge on a laptop, no hardware)
+
+```bash
+cd platform && npm test
+VIGIL_ADMIN_TOKEN=admin node --no-warnings src/main.ts add-site lab "Lab" control-room
+VIGIL_ADMIN_TOKEN=admin node --no-warnings src/main.ts add-edge edge-01 lab      # prints the edge token
+VIGIL_ADMIN_TOKEN=admin node --no-warnings src/main.ts serve                       # http://127.0.0.1:8443
+```
+
+Then set `uplink.url` to `http://127.0.0.1:8443` and `uplink.token` in the edge config and
+start the edge as below.
+
+## Quick start (edge only)
 
 ```bash
 cd edge && go test ./... && go build -o vigil-edge ./cmd/vigil-edge

@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package transport
 
@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// Serial ports are supported on the Linux-based VIGIL Edge. The Windows Agent
-// polls IP devices only until a Windows serial backend is added.
+// Serial ports are supported on Linux (VIGIL Edge) and Windows (VIGIL Agent).
 func openSerial(path string, baud int, timeout time.Duration) (io.ReadWriteCloser, error) {
 	return nil, errors.New("serial: not supported on this platform yet")
 }

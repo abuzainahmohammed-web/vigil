@@ -26,7 +26,8 @@ programmer completes the checklist below.
    `Pixora.Vigil.Crestron.csproj` against the SDK installed on the workstation.
 2. Build both projects; fix any API differences in `CrestronHealth.cs` (console command
    names and output on the installed firmware).
-3. On a lab CP4: run `vigil-edge` on a laptop with `controllers.agents` holding the agent id
+3. Copy `agent.example.json` to the processor as `/user/vigil/agent.json` and fill it in
+   (confirm the user-folder path on the installed firmware). On a lab CP4 or RMC4: run `vigil-edge` on a laptop with `controllers.agents` holding the agent id
    and secret, load the program, confirm in `http://<edge>:8080` that the agent connects,
    health updates every heartbeat, and display state changes appear.
 4. From the edge API send `power.on`, `power.off`, `input.select` and an unsupported action;

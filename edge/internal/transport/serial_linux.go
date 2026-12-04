@@ -66,9 +66,3 @@ func (p *serialPort) Read(b []byte) (int, error) {
 
 func (p *serialPort) Write(b []byte) (int, error) { return p.f.Write(b) }
 func (p *serialPort) Close() error                { return p.f.Close() }
-
-type timeoutError struct{}
-
-func (timeoutError) Error() string   { return "serial: read timeout" }
-func (timeoutError) Timeout() bool   { return true }
-func (timeoutError) Temporary() bool { return true }
