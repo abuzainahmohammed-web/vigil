@@ -57,22 +57,20 @@ $t = Start-Tunnel; Log "tunnel pid $($t.Id)"
 $url = $null
 $script:e = $null
 $lastCheck = Get-Date
-$fails = 0
 
 while ($true) {
   if ($p.HasExited) { Log "platform exited ($($p.ExitCode)), restarting"; $p = Start-Platform }
   if ($t.HasExited) { Log "tunnel exited, restarting"; $url = $null; $t = Start-Tunnel }
 
   # Free quick tunnels can be dropped by Cloudflare; the client then retries a dead link
-  # forever. Check the public link every minute and get a new one after 3 failures.
-  if ($url -and ((Get-Date) - $lastCheck).TotalSeconds -ge 60) {
+  # forever and logs "Tunnel not found". Get a new link when that happens. (No HTTP check
+  # from this PC: Windows caches failed lookups of a brand-new link for up to 15 minutes.)
+  if ($url -and ((Get-Date) - $lastCheck).TotalSeconds -ge 30) {
     $lastCheck = Get-Date
-    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 "$url/healthz" | Out-Null; $fails = 0 }
-    catch { $fails++; Log "public link check failed ($fails): $($_.Exception.Message)" }
-    if ($fails -ge 3 -or (Select-String -Path "$root\tunnel.log" -Pattern "Tunnel not found" -Quiet)) {
+    if (Select-String -Path "$root\tunnel.log" -Pattern "Tunnel not found" -Quiet) {
       Log "public link lost, starting a new tunnel"
       Stop-Process -Id $t.Id -Force -ErrorAction SilentlyContinue
-      $url = $null; $fails = 0
+      $url = $null
       Start-Sleep 2
       $t = Start-Tunnel
     }
@@ -86,7 +84,7 @@ while ($true) {
       $url | Set-Content -Encoding ascii "$root\PUBLIC-URL.txt"
       "VIGIL dashboard: $url`r`nAdmin token is in $root\platform-data\admin-token.txt" |
         Set-Content -Encoding ascii "C:\Users\Public\Desktop\VIGIL-LINK.txt" -ErrorAction SilentlyContinue
-      if ((Set-EdgeUplink $url) -and $e -and -not $e.HasExited) { Log "uplink changed, restarting edge"; Stop-Process -Id $e.Id -Force; $e = $null }
+      # The edge on this PC reaches the platform directly; the public link is for people and remote edges.
     }
   }
   if (Test-Path "$upd\vigil-edge.exe") {
@@ -113,8 +111,8 @@ while ($true) {
   }
 
   # Start the edge once the link is known (or after 60 s fall back to the local platform address)
-  if ((-not $e -or $e.HasExited) -and ($url -or ((Get-Date) - (Get-Process -Id $PID).StartTime).TotalSeconds -gt 60)) {
-    if (-not $url) { Set-EdgeUplink "http://127.0.0.1:8443" | Out-Null; Log "no public link yet, edge uses the local address" }
+  if (-not $e -or $e.HasExited) {
+    Set-EdgeUplink "http://127.0.0.1:8443" | Out-Null
     if ($e) { Log "edge exited ($($e.ExitCode)), restarting" }
     $e = Start-Edge; Log "edge pid $($e.Id)"
   }
