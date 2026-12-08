@@ -41,10 +41,16 @@ LONG_INTEGER seq;
 LONG_INTEGER uptimeSec;
 STRING rxLine[RXSIZE];
 STRING outMsg[RXSIZE];
+STRING txLine[RXSIZE];
+STRING bodyBuf[RXSIZE];
+STRING msgBuf[RXSIZE];
 
+// SIMPL+ joins strings with + only in an assignment, so every message is built in a variable first.
 STRING_FUNCTION JStr(STRING s)
 {
-    RETURN ("\x22" + s + "\x22");
+    STRING q[300];
+    q = "\x22" + s + "\x22";
+    RETURN (q);
 }
 
 FUNCTION SendRaw(STRING s)
@@ -52,7 +58,8 @@ FUNCTION SendRaw(STRING s)
     SIGNED_INTEGER r;
     IF (Connected)
     {
-        r = SocketSend(Client, s + "\n");
+        txLine = s + "\n";
+        r = SocketSend(Client, txLine);
     }
 }
 
@@ -109,12 +116,14 @@ FUNCTION SendState()
     {
         pw = "off";
     }
-    SendSeq("\x22t\x22:\x22state\x22,\x22dev\x22:\x22room\x22,\x22dp\x22:{\x22power\x22:" + JStr(pw) + ",\x22input\x22:" + JStr(Room_Source_Fb) + "}");
+    bodyBuf = "\x22t\x22:\x22state\x22,\x22dev\x22:\x22room\x22,\x22dp\x22:{\x22power\x22:" + JStr(pw) + ",\x22input\x22:" + JStr(Room_Source_Fb) + "}";
+    SendSeq(bodyBuf);
 }
 
 FUNCTION SendHeartbeat()
 {
-    SendSeq("\x22t\x22:\x22hb\x22,\x22health\x22:{\x22programState\x22:\x22running\x22,\x22uptimeSec\x22:" + LtoA(uptimeSec) + ",\x22agent\x22:\x22simpl+ 0.1.0\x22}");
+    bodyBuf = "\x22t\x22:\x22hb\x22,\x22health\x22:{\x22programState\x22:\x22running\x22,\x22uptimeSec\x22:" + LtoA(uptimeSec) + ",\x22agent\x22:\x22simpl+ 0.1.1\x22}";
+    SendSeq(bodyBuf);
 }
 
 FUNCTION Ack(STRING id, INTEGER ok, STRING why)
@@ -128,7 +137,8 @@ FUNCTION Ack(STRING id, INTEGER ok, STRING why)
     {
         okText = "false";
     }
-    SendRaw("{\x22t\x22:\x22ack\x22,\x22id\x22:" + JStr(id) + ",\x22ok\x22:" + okText + ",\x22msg\x22:" + JStr(why) + "}");
+    msgBuf = "{\x22t\x22:\x22ack\x22,\x22id\x22:" + JStr(id) + ",\x22ok\x22:" + okText + ",\x22msg\x22:" + JStr(why) + "}";
+    SendRaw(msgBuf);
 }
 
 FUNCTION HandleCommand(STRING ln)
@@ -163,7 +173,8 @@ FUNCTION HandleLine(STRING ln)
     t = GetField(ln, "t");
     IF (t = "challenge")
     {
-        SendRaw("{\x22t\x22:\x22hello\x22,\x22agent\x22:" + JStr(Agent_ID) + ",\x22platform\x22:\x22crestron\x22,\x22model\x22:\x22RMC4\x22,\x22agentVersion\x22:\x220.1.0-simpl\x22,\x22token\x22:" + JStr(Agent_Token) + "}");
+        msgBuf = "{\x22t\x22:\x22hello\x22,\x22agent\x22:" + JStr(Agent_ID) + ",\x22platform\x22:\x22crestron\x22,\x22model\x22:\x22RMC4\x22,\x22agentVersion\x22:\x220.1.1-simpl\x22,\x22token\x22:" + JStr(Agent_Token) + "}";
+        SendRaw(msgBuf);
     }
     ELSE IF (t = "welcome")
     {
