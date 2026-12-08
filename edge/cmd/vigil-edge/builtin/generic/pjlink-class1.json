@@ -1,0 +1,33 @@
+{
+  "id": "generic.pjlink.class1",
+  "vendor": "Generic (PJLink)",
+  "family": "PJLink Class 1 projectors and displays",
+  "models": ["*"],
+  "class": "Projector",
+  "version": "0.1.0",
+  "status": "beta",
+  "sources": ["JBMIA PJLink specification, Class 1"],
+  "params": {
+    "password": { "type": "secret", "label": "PJLink password (blank if none)", "default": "" }
+  },
+  "transport": { "type": "tcp", "port": 4352, "encoding": "ascii", "eol": "\r", "read": "line", "timeoutMs": 3000, "auth": "pjlink", "persistent": false },
+  "polls": [
+    { "every": "30s", "send": "%1POWR ?", "expect": "^%1POWR=(\\d|ERR\\d)$",
+      "map": { "power": { "group": 1, "enum": { "0": "off", "1": "on", "2": "cooling", "3": "warming" } } } },
+    { "every": "5m", "send": "%1LAMP ?", "expect": "^%1LAMP=(\\d+) (\\d)",
+      "map": { "lightSourceHours": { "group": 1, "type": "int" } } },
+    { "every": "60s", "send": "%1ERST ?", "expect": "^%1ERST=(\\d{6}|ERR\\d)$",
+      "map": { "errors": { "group": 1 } } },
+    { "every": "60s", "send": "%1INPT ?", "expect": "^%1INPT=(\\d{2}|ERR\\d)$",
+      "map": { "input": { "group": 1 } } },
+    { "every": "1h", "send": "%1NAME ?", "expect": "^%1NAME=(.*)$",
+      "map": { "name": { "group": 1 } } }
+  ],
+  "commands": {
+    "power.on": { "send": "%1POWR 1", "expect": "^%1POWR=OK$" },
+    "power.off": { "send": "%1POWR 0", "expect": "^%1POWR=OK$" },
+    "input.select": { "send": "%1INPT {input}", "expect": "^%1INPT=OK$", "args": { "input": "string" } },
+    "mute.on": { "send": "%1AVMT 31", "expect": "^%1AVMT=OK$" },
+    "mute.off": { "send": "%1AVMT 30", "expect": "^%1AVMT=OK$" }
+  }
+}

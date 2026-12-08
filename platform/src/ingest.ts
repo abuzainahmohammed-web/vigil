@@ -34,12 +34,20 @@ export function ingest(db: DB, s: Settings, edge: { id: string; site_id: string 
           break;
         }
         case 'health':
+          if (r.source === 'edge') {
+            db.prepare('UPDATE edges SET info = ? WHERE id = ?').run(JSON.stringify(r.data ?? {}), edge.id);
+          }
           if (r.source?.startsWith('controller:')) {
             const agent = r.source.slice('controller:'.length);
             upsertController(db, edge.id, agent, { health: r.data ?? {}, connected: 1, lastSeen: time });
           }
           break;
         case 'event':
+          if (r.source === 'edge' && r.code === 'device.removed' && deviceId) {
+            db.prepare('DELETE FROM devices WHERE id = ?').run(deviceId);
+            db.prepare(`UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE device = ? AND status != 'resolved'`).run(time, time, deviceId);
+            db.prepare('DELETE FROM records WHERE device = ? AND kind != ?').run(deviceId, 'event');
+          }
           if (r.source?.startsWith('controller:')) {
             const agent = r.source.slice('controller:'.length);
             if (r.code === 'agent.connected') upsertController(db, edge.id, agent, { connected: 1, lastSeen: time });

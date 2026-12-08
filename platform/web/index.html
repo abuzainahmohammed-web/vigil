@@ -42,7 +42,7 @@ aside { background: linear-gradient(180deg, #0A111C, #070B12); border-right: 1px
 .nav.on { background: linear-gradient(90deg, rgba(59,130,246,.22), rgba(59,130,246,.04)); color: #fff; }
 .nav.on::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--blue); }
 .nav .n { margin-left: auto; font-size: 11px; background: var(--red); color: #fff; border-radius: 99px; padding: 1px 7px; }
-.nav .n.soft { background: var(--line2); color: var(--text); }
+.nav .n.soft { background: var(--line2); color: var(--text); } .nav .n:empty { display: none; }
 .me { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
 .avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #1D4ED8, #7C3AED); display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
 
@@ -297,7 +297,7 @@ tr:hover td { background: rgba(255,255,255,.015); }
       <!-- ===== DISCOVERY ===== -->
       <section data-view="discovery" hidden>
         <div class="pagehead"><div><h1>Network discovery</h1><p>The edge scans the site network (ARP, mDNS/Bonjour, SSDP, ONVIF, SNMP, PJLink, HTTP/TLS fingerprints) and suggests a driver.</p></div>
-          <div class="tools"><button class="primary" id="scanNow">Scan now</button></div></div>
+          <div class="tools"><input id="scanNets" placeholder="Networks (optional) e.g. 10.10.20.0/24" style="width:280px"><button class="primary" id="scanNow">Scan now</button></div></div>
         <div class="panel" style="display:flex;gap:22px;align-items:center;margin-bottom:16px">
           <div class="radar" id="radar"></div>
           <div style="flex:1"><div style="font-size:24px;font-weight:700" id="discBig">—</div><div class="muted" id="discInfo"></div>
@@ -308,7 +308,8 @@ tr:hover td { background: rgba(255,255,255,.015); }
 
       <!-- ===== INFRA ===== -->
       <section data-view="infra" hidden>
-        <div class="pagehead"><div><h1>Edges &amp; controllers</h1><p>The on-site VIGIL edge units and the control processors running the VIGIL agent.</p></div></div>
+        <div class="pagehead"><div><h1>Edges &amp; controllers</h1><p>The on-site VIGIL edge units and the control processors running the VIGIL agent.</p></div>
+          <div class="tools"><button class="primary mgr" id="addEdge">Add edge</button></div></div>
         <div class="grid g-2"><div class="panel"><h2>Edge units</h2><div id="edgeList"></div></div><div class="panel"><h2>Control processors</h2><div id="ctlList"></div></div></div>
       </section>
 
@@ -607,7 +608,11 @@ function renderDiscovery() {
 function infraList(compact) {
   const edges = S.edges.map((e) => {
     const live = e.last_seen && Date.now() - Date.parse(e.last_seen) < 5 * 60_000;
-    return `<div class="alertrow"><div class="art">${art('edge', 48, !!live)}</div><div class="t"><b>${esc(e.id)}</b><span class="dim">Site ${esc(e.site_id)} · v${esc(e.version || '?')} · seen ${ago(e.last_seen)}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Live' : 'Silent'}</span></div>`;
+    const i = e.info || {};
+    const up = i.uptimeSec ? (i.uptimeSec > 86400 ? Math.floor(i.uptimeSec / 86400) + ' d' : Math.floor(i.uptimeSec / 3600) + ' h') : '';
+    const detail = compact ? `${esc(e.site_name || e.site_id)} · v${esc(e.version || '?')} · seen ${ago(e.last_seen)}`
+      : `${esc(i.hostname || '')}${(i.ips || []).length ? ' · ' + esc(i.ips.join(', ')) : ''} · site ${esc(e.site_name || e.site_id)} · v${esc(e.version || '?')}${up ? ' · up ' + up : ''}<br>${i.devices != null ? `${i.devicesOnline}/${i.devices} devices online · ${i.controllersConnected || 0}/${i.controllers || 0} control systems · ` : ''}last scan ${ago(i.lastScan && !String(i.lastScan).startsWith('0001') ? i.lastScan : null)} · seen ${ago(e.last_seen)}`;
+    return `<div class="alertrow"><div class="art">${art('edge', 48, !!live)}</div><div class="t"><b>${esc(e.id)}</b><span class="dim">${detail}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Live' : 'Silent'}</span>${compact ? '' : `<button class="sm mgr" data-scanedge="${esc(e.id)}">Scan</button><button class="sm danger mgr" data-rmedge="${esc(e.id)}">Remove</button>`}</div>`;
   });
   const ctls = S.ctls.map((c) => {
     const h = c.health || {};
@@ -781,6 +786,7 @@ async function deviceDrawer(id) {
   $('modalRoot').innerHTML = `<div class="scrim" id="scrim" style="padding:0;justify-content:flex-end"></div><div class="drawer">
     <div class="hero"><button class="sm ghost x" data-close>✕</button>${art(d, 220)}<h2 style="margin:6px 0 2px">${esc(d.name || d.device_ref)}</h2>
       <div class="mono" style="color:#A9C4EA">${esc(devIp(d) || 'no IP')}</div><div style="margin-top:8px;display:flex;gap:6px;justify-content:center">${statusSev(d)}${s ? `<span class="sev ${s === 'live' ? 'ok' : s === 'down' ? 'critical' : 'unknown'}"><span class="livedot ${s}"></span> stream ${s}</span>` : ''}</div></div>
+    ${d.source === 'driver' ? `<div class="sec" style="display:flex;gap:8px"><button class="sm" data-devedit="${esc(d.id)}">Edit name, room or address</button><button class="sm danger" data-devrm="${esc(d.id)}">Remove from monitoring</button></div>` : ''}
     ${canPower ? `<div class="sec" style="display:flex;gap:8px"><button class="primary" data-cmd="power.on" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power on</button><button data-cmd="power.off" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power off</button></div>` : ''}
     <div class="sec"><div class="kv"><div>Room</div><div>${esc(d.room || '—')}</div><div>Type</div><div>${esc(d.class || '—')}</div><div>Make</div><div>${esc([d.vendor, d.model].filter(Boolean).join(' ') || '—')}</div>
       <div>Driver</div><div class="mono">${esc(d.driver || d.source)}</div><div>Edge</div><div class="mono">${esc(d.edge_id)}</div><div>Last seen</div><div>${ago(d.last_seen)}</div></div></div>
@@ -793,6 +799,42 @@ async function deviceDrawer(id) {
     const h = await api('GET', `/api/devices/${encodeURIComponent(id)}/history?limit=25`);
     $('hist').innerHTML = h.length ? h.map((r) => `<div style="display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)"><span style="width:90px;flex:none">${ago(r.time)}</span><span class="mono" style="color:var(--text)">${esc(r.kind)}</span><span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(JSON.stringify(r.body.points || r.body.message || r.body.code || ''))}</span></div>`).join('') : 'No history yet.';
   } catch { $('hist').textContent = 'Could not load history.'; }
+}
+
+function edgePairing() {
+  modal(`<h3>Add an edge</h3>
+    <p class="muted" style="margin-top:0">An edge is a Windows PC (or Pixora edge unit) on the client's network that monitors the devices there. Install VIGIL Edge on it, then pair it with a code from here.</p>
+    <div class="formgrid"><div><label>Site</label><select id="epSite"><option value="">New site…</option>${S.sites.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></div>
+      <div id="epNewWrap"><label>New site name</label><input id="epName" placeholder="Client HQ, Riyadh"></div>
+      <div id="epKindWrap"><label>Site type</label><select id="epKind"><option value="corporate">Corporate</option><option value="control-room">Control room</option><option value="sovereign">Sovereign / government</option><option value="education">Education</option><option value="residential">Residential</option></select></div></div>
+    <div id="epOut"></div>
+    <div class="actions"><button data-close>Close</button><button class="primary" id="epGo">Create pairing code</button></div>`, () => {
+    const sync = () => { const n = !$('epSite').value; $('epNewWrap').hidden = !n; $('epKindWrap').hidden = !n; };
+    $('epSite').onchange = sync; if (S.sites[0]) $('epSite').value = S.sites[0].id; sync();
+    $('epGo').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/edges/pairing', $('epSite').value ? { site: $('epSite').value } : { siteName: $('epName').value.trim(), kind: $('epKind').value });
+        $('epOut').innerHTML = `<div style="text-align:center;margin:18px 0 6px"><div class="dim">PAIRING CODE · valid 24 hours · works once</div>
+          <div style="font:800 40px/1.2 ui-monospace,Consolas,monospace;letter-spacing:6px;color:#7DD3FC;margin:6px 0">${esc(r.code)}</div></div>
+          <ol class="muted" style="line-height:1.9"><li>On the edge PC run <b>VIGIL-Edge-Setup.cmd</b> (as administrator). The console opens at <span class="mono">http://localhost:8080</span>.</li>
+          <li>Create the console password, open <b>Cloud link</b>.</li><li>Enter the address <span class="mono">${esc(location.origin)}</span> and the code above, then <b>Pair this edge</b>.</li></ol>`;
+        $('epGo').hidden = true; refresh();
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function deviceEdit(d) {
+  modal(`<h3>Edit ${esc(d.name || d.device_ref)}</h3><div class="formgrid">
+    <div><label>Name</label><input id="deName" value="${esc(d.name || '')}"></div><div><label>Room</label><input id="deRoom" value="${esc(d.room || '')}"></div>
+    <div><label>IP address</label><input id="deHost" value="${esc(devIp(d))}"></div><div><label>Driver</label><input value="${esc(d.driver || '')}" disabled></div></div>
+    <p class="dim">The change is sent to edge ${esc(d.edge_id)} and applied there; the device keeps its history.</p>
+    <div class="actions"><button data-close>Cancel</button><button class="primary" id="deSave">Save</button></div>`, () => {
+    $('deSave').onclick = async () => {
+      const args = { id: d.device_ref, name: $('deName').value.trim(), room: $('deRoom').value.trim(), host: $('deHost').value.trim(), driver: d.driver || undefined };
+      closeModal(); await runCommand(d.edge_id, 'edge', 'device.update', args, `Updating ${args.name || d.device_ref}`);
+    };
+  });
 }
 
 async function trail(alertId) {
@@ -841,6 +883,11 @@ document.addEventListener('click', async (ev) => {
       await runCommand(d.edge, 'edge', 'device.add', { id: 'disc-' + d.ip.replace(/\./g, '-'), name: d.name, room: 'Discovered', driver: d.driver, host: d.ip }, `Adding ${d.name}`);
       return;
     }
+    if (t.id === 'addEdge') return edgePairing();
+    if (t.dataset.scanedge) { await api('POST', '/api/commands', { edge: t.dataset.scanedge, device: 'edge', action: 'discovery.scan' }); return toast('Scan started on ' + t.dataset.scanedge); }
+    if (t.dataset.rmedge) { if (confirmInline(t, 'Remove edge?')) { await api('DELETE', '/api/edges/' + encodeURIComponent(t.dataset.rmedge)); toast('Edge removed: it can no longer send data'); refresh(); } return; }
+    if (t.dataset.devedit) return deviceEdit(devById(t.dataset.devedit));
+    if (t.dataset.devrm) { const d = devById(t.dataset.devrm); if (confirmInline(t, 'Click again to remove')) { closeModal(); await runCommand(d.edge_id, 'edge', 'device.remove', { id: d.device_ref }, `Removing ${d.name || d.device_ref}`); } return; }
     if (t.dataset.pedit) return policyEditor(S.policies.find((p) => p.id === Number(t.dataset.pedit)));
     if (t.dataset.pdel) { if (confirmInline(t, 'Delete?')) { await api('DELETE', `/api/policies/${t.dataset.pdel}`); toast('Policy deleted'); refresh(); } return; }
     if (t.dataset.plink) { const r = await api('POST', `/api/people/${t.dataset.plink}/token`); showLink((S.people.find((p) => p.id === t.dataset.plink) || {}).name || t.dataset.plink, r.token); return; }
@@ -848,7 +895,8 @@ document.addEventListener('click', async (ev) => {
     if (t.dataset.pdelp) { if (confirmInline(t, 'Remove?')) { await api('DELETE', `/api/people/${t.dataset.pdelp}`); toast('Removed'); refresh(); } return; }
     if (t.id === 'scanNow') {
       const edges = S.edges.length ? S.edges.map((e) => e.id) : ['edge-lab-01'];
-      for (const e of edges) await api('POST', '/api/commands', { edge: e, device: 'edge', action: 'discovery.scan' });
+      const subnets = $('scanNets').value.trim();
+      for (const e of edges) await api('POST', '/api/commands', { edge: e, device: 'edge', action: 'discovery.scan', args: subnets ? { subnets } : {} });
       $('radar').style.filter = 'drop-shadow(0 0 18px rgba(34,211,238,.6))'; setTimeout(() => $('radar').style.filter = '', 60000);
       return toast('Scanning the network: results appear in about a minute');
     }

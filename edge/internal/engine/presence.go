@@ -46,17 +46,21 @@ func (d *Device) runPresence(ctx context.Context) {
 		iv = 30 * time.Second
 	}
 	for {
-		if ok, ms := pingOnce(ctx, d.cfg.Host); ok {
-			d.update(map[string]any{"reachableBy": "ping", "latencyMs": ms})
-		} else if mac := discovery.ARPTable()[d.cfg.Host]; mac != "" {
-			d.update(map[string]any{"reachableBy": "arp", "mac": mac})
-		} else {
-			d.setOffline(fmt.Errorf("no reply to ping or ARP"))
-		}
+		d.presenceOnce(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(iv):
 		}
+	}
+}
+
+func (d *Device) presenceOnce(ctx context.Context) {
+	if ok, ms := pingOnce(ctx, d.cfg.Host); ok {
+		d.update(map[string]any{"reachableBy": "ping", "latencyMs": ms})
+	} else if mac := discovery.ARPTable()[d.cfg.Host]; mac != "" {
+		d.update(map[string]any{"reachableBy": "arp", "mac": mac})
+	} else {
+		d.setOffline(fmt.Errorf("no reply to ping or ARP"))
 	}
 }

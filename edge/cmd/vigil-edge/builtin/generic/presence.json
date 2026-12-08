@@ -1,0 +1,13 @@
+{
+  "id": "generic.presence",
+  "vendor": "Generic",
+  "family": "Network presence (ping, then ARP)",
+  "models": ["*"],
+  "class": "Other",
+  "version": "0.1.0",
+  "status": "beta",
+  "sources": ["ICMP echo via the system ping command; ARP cache of the edge (same network only)"],
+  "transport": { "type": "presence", "interval": "30s" },
+  "polls": [],
+  "commands": {}
+}

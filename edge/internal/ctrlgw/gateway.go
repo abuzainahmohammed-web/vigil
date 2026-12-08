@@ -213,11 +213,13 @@ func (g *Gateway) handle(c net.Conn, plain bool) {
 	if err := readMsg(r, &hello); err != nil || hello.T != "hello" {
 		return
 	}
+	g.mu.Lock()
 	secret, ok := g.cfg.Agents[hello.Agent]
+	allowed, listed := g.cfg.PlainAgents[hello.Agent]
+	g.mu.Unlock()
 	if ok && plain {
 		// Token login: only on the LAN listener, only for listed agents, only from their IP.
 		host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-		allowed, listed := g.cfg.PlainAgents[hello.Agent]
 		ok = listed && allowed == host && hello.Token != "" && hmac.Equal([]byte(hello.Token), []byte(secret))
 	} else if ok {
 		ok = validMAC(secret, nonce, hello.MAC)
@@ -456,4 +458,21 @@ func writeMsg(c net.Conn, mu *sync.Mutex, m msg) error {
 	c.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err = c.Write(append(b, '\n'))
 	return err
+}
+
+// SetAgents replaces the allowed agents (id -> secret) and LAN token agents (id -> IP).
+// Takes effect at each agent's next login; agents removed here are disconnected now.
+func (g *Gateway) SetAgents(agents, plain map[string]string) {
+	g.mu.Lock()
+	g.cfg.Agents, g.cfg.PlainAgents = agents, plain
+	var drop []net.Conn
+	for id, a := range g.agents {
+		if _, ok := agents[id]; !ok && a.conn != nil {
+			drop = append(drop, a.conn)
+		}
+	}
+	g.mu.Unlock()
+	for _, c := range drop {
+		c.Close()
+	}
 }

@@ -39,6 +39,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
   const s: Settings = { ...defaultSettings, ...opts.settings };
   const sender = opts.sender ?? defaultSender(db);
   let lastSeenUrl = '';
+  const pairTries = new Map<string, number[]>();
   vapid(db);
   const timer = setInterval(() => { try { evaluate(db, s); } catch (e) { console.error('evaluate:', e); } }, 30_000);
   const escTimer = setInterval(() => { escalate(db, sender).catch((e) => console.error('escalate:', e)); }, opts.escalateMs ?? 20_000);
@@ -65,6 +66,32 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
       return;
     }
     if (m === 'GET' && path === '/healthz') return send(res, 200, { ok: true, time: now() });
+
+    // ---------- edge pairing (no token yet: the one-time code is the credential) ----------
+    if (m === 'POST' && path === '/v1/pair') {
+      const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '');
+      const recent = (pairTries.get(ip) ?? []).filter((t) => Date.now() - t < 10 * 60_000);
+      if (recent.length >= 10) throw new HttpError(429, 'too many pairing attempts: wait 10 minutes');
+      pairTries.set(ip, [...recent, Date.now()]);
+      const b = (await body(req)) as { code?: string; edgeId?: string; hostname?: string; version?: string; os?: string };
+      const code = String(b.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const row = db.prepare('SELECT p.*, s.name site_name FROM edge_pairings p JOIN sites s ON s.id = p.site_id WHERE p.code_hash = ?').get(hashToken(code)) as
+        { code_hash: string; site_id: string; site_name: string; expires_at: string; used_at: string | null } | undefined;
+      if (!row || row.used_at || row.expires_at < now()) throw new HttpError(403, 'this pairing code is not valid or has expired: make a new one in the dashboard');
+      let id = String(b.edgeId ?? '').toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 60) || 'edge-' + randomBytes(3).toString('hex');
+      const existing = db.prepare('SELECT site_id FROM edges WHERE id = ?').get(id) as { site_id: string } | undefined;
+      const token = newToken();
+      if (existing && existing.site_id === row.site_id) {
+        db.prepare('UPDATE edges SET token_hash = ? WHERE id = ?').run(hashToken(token), id); // same PC re-paired: new token
+      } else {
+        if (existing) id = `${id}-${randomBytes(2).toString('hex')}`;
+        db.prepare('INSERT INTO edges(id, site_id, token_hash, created_at) VALUES (?,?,?,?)').run(id, row.site_id, hashToken(token), now());
+      }
+      db.prepare('UPDATE edges SET version = ?, info = ? WHERE id = ?').run(b.version ?? null, JSON.stringify({ hostname: b.hostname, os: b.os, version: b.version }), id);
+      db.prepare('UPDATE edge_pairings SET used_at = ?, edge_id = ? WHERE code_hash = ?').run(now(), id, row.code_hash);
+      audit(db, 'pairing', 'edge.pair', { edge: id, site: row.site_id, hostname: b.hostname, ip });
+      return send(res, 200, { edge: id, token, site: row.site_id, siteName: row.site_name });
+    }
 
     // ---------- edge endpoints ----------
     if (path.startsWith('/v1/')) {
@@ -119,7 +146,44 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
         return send(res, 201, { id: b.id });
       }
       if (m === 'GET' && path === '/api/edges') {
-        return send(res, 200, db.prepare('SELECT id, site_id, last_seen, version, created_at FROM edges ORDER BY id').all());
+        const rows = db.prepare(`SELECT e.id, e.site_id, s.name site_name, e.last_seen, e.version, e.created_at, e.info FROM edges e LEFT JOIN sites s ON s.id = e.site_id ORDER BY e.id`).all() as Record<string, unknown>[];
+        return send(res, 200, rows.map((r) => ({ ...r, info: JSON.parse(String(r.info || '{}')) })));
+      }
+      if (m === 'POST' && path === '/api/edges/pairing') {
+        manager();
+        const b = (await body(req)) as { site?: string; siteName?: string; kind?: string };
+        let site = b.site;
+        if (!site && b.siteName) {
+          site = b.siteName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'site';
+          if (!db.prepare('SELECT 1 FROM sites WHERE id = ?').get(site)) {
+            db.prepare('INSERT INTO sites(id, name, kind, created_at) VALUES (?,?,?,?)').run(site, b.siteName, b.kind ?? 'corporate', now());
+            audit(db, actor, 'site.create', { id: site, name: b.siteName });
+          }
+        }
+        if (!site || !db.prepare('SELECT 1 FROM sites WHERE id = ?').get(site)) throw new HttpError(400, 'choose a site');
+        const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const raw = Array.from(randomBytes(8), (x) => A[x % A.length]).join('');
+        const expires = new Date(Date.now() + 24 * 3600_000).toISOString();
+        db.prepare('INSERT INTO edge_pairings(code_hash, site_id, created_by, expires_at) VALUES (?,?,?,?)').run(hashToken(raw), site, actor, expires);
+        audit(db, actor, 'edge.pairing_code', { site });
+        return send(res, 201, { code: raw.slice(0, 4) + '-' + raw.slice(4), site, expiresAt: expires });
+      }
+      const ed = path.match(/^\/api\/edges\/([a-z0-9._-]+)$/);
+      if (m === 'DELETE' && ed) {
+        manager();
+        const id = ed[1];
+        db.exec('BEGIN');
+        try {
+          db.prepare('DELETE FROM devices WHERE edge_id = ?').run(id);
+          db.prepare('DELETE FROM controllers WHERE edge_id = ?').run(id);
+          db.prepare('DELETE FROM discovered WHERE edge_id = ?').run(id);
+          db.prepare('DELETE FROM commands WHERE edge_id = ?').run(id);
+          db.prepare(`UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE edge_id = ? AND status != 'resolved'`).run(now(), now(), id);
+          db.prepare('DELETE FROM edges WHERE id = ?').run(id);
+          db.exec('COMMIT');
+        } catch (e) { db.exec('ROLLBACK'); throw e; }
+        audit(db, actor, 'edge.remove', { id });
+        return send(res, 200, { ok: true });
       }
       if (m === 'POST' && path === '/api/edges') {
         manager();

@@ -144,6 +144,14 @@ CREATE TABLE IF NOT EXISTS alert_notifications (
   time TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS alert_notif_alert ON alert_notifications(alert_id);
+CREATE TABLE IF NOT EXISTS edge_pairings (
+  code_hash TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES sites(id),
+  created_by TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  edge_id TEXT
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -157,6 +165,8 @@ export function openDB(path: string): DB {
   const dcols = (db.prepare('PRAGMA table_info(devices)').all() as { name: string }[]).map((c) => c.name);
   if (!dcols.includes('host')) db.exec('ALTER TABLE devices ADD COLUMN host TEXT');
   if (!dcols.includes('driver')) db.exec('ALTER TABLE devices ADD COLUMN driver TEXT');
+  const ecols = (db.prepare('PRAGMA table_info(edges)').all() as { name: string }[]).map((c) => c.name);
+  if (!ecols.includes('info')) db.exec(`ALTER TABLE edges ADD COLUMN info TEXT NOT NULL DEFAULT '{}'`);
   return db;
 }
 

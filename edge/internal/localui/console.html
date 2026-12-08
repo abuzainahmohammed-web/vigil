@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIGIL Edge · Console</title>
+<link rel="icon" href="/icon.svg">
+<style>
+:root { --bg:#060A11; --bg2:#0A0F18; --panel:#0E1520; --panel2:#121B29; --line:#1C2738; --line2:#263349; --text:#E7EEF8; --mute:#8496B0; --dim:#5B6B84;
+  --blue:#3B82F6; --cyan:#22D3EE; --green:#22C55E; --amber:#F59E0B; --red:#EF4444; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+button { font: inherit; cursor: pointer; border-radius: 10px; padding: 8px 13px; background: var(--panel2); color: var(--text); font-weight: 600; border: 1px solid var(--line2); }
+button:hover { border-color: #3A4A66; }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+button.danger { color: #FCA5A5; }
+button.sm { padding: 5px 10px; font-size: 12.5px; border-radius: 8px; }
+button.ghost { background: transparent; }
+button:disabled { opacity: .45; cursor: default; }
+input, select, textarea { font: inherit; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); width: 100%; }
+label { color: var(--mute); font-size: 12.5px; display: block; margin-bottom: 4px; }
+.muted { color: var(--mute); } .dim { color: var(--dim); font-size: 12px; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+[hidden] { display: none !important; }
+.shell { display: grid; grid-template-columns: 228px 1fr; height: 100vh; }
+aside { background: linear-gradient(180deg, #0A111C, #070B12); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 16px 12px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 6px; }
+.brand b { font-size: 18px; letter-spacing: 3px; }
+.brand small { display: block; color: var(--dim); font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; }
+.edgebadge { margin: 10px 6px 16px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); font-size: 12.5px; }
+.nav { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; background: none; border: 0; color: var(--mute); padding: 9px 10px; border-radius: 10px; font-weight: 550; position: relative; }
+.nav svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; flex: none; }
+.nav:hover { background: #101A28; color: var(--text); }
+.nav.on { background: linear-gradient(90deg, rgba(59,130,246,.22), rgba(59,130,246,.04)); color: #fff; }
+.nav .n { margin-left: auto; font-size: 11px; background: var(--line2); border-radius: 99px; padding: 1px 7px; color: var(--text); }
+.nav .n.red { background: var(--red); } .nav .n:empty { display: none; }
+aside .foot { margin-top: auto; display: flex; gap: 8px; align-items: center; padding: 10px 6px 0; border-top: 1px solid var(--line); }
+.main { overflow-y: auto; }
+.top { display: flex; align-items: center; gap: 14px; padding: 14px 26px; border-bottom: 1px solid var(--line); background: var(--bg2); position: sticky; top: 0; z-index: 3; }
+.pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 650; padding: 5px 11px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line2); }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--dim); }
+.dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); } .dot.bad { background: var(--red); } .dot.warn { background: var(--amber); }
+.dot.pulse { animation: pulse 1.4s infinite; } @keyframes pulse { 50% { opacity: .35; } }
+.content { padding: 22px 26px 50px; }
+h1 { margin: 0; font-size: 22px; } .sub { margin: 3px 0 18px; color: var(--mute); }
+.head { display: flex; align-items: flex-end; gap: 12px; } .head .tools { margin-left: auto; display: flex; gap: 8px; margin-bottom: 18px; }
+.grid { display: grid; gap: 14px; } .g4 { grid-template-columns: repeat(4, 1fr); } .g2 { grid-template-columns: 1fr 1fr; }
+.panel { background: linear-gradient(180deg, var(--panel), #0B111B); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+.panel h2 { margin: 0 0 12px; font-size: 12.5px; color: var(--mute); text-transform: uppercase; letter-spacing: 1.1px; display: flex; align-items: center; gap: 8px; }
+.kpi .v { font-size: 26px; font-weight: 700; } .kpi .v small { font-size: 14px; color: var(--mute); } .kpi .l { font-size: 11.5px; color: var(--mute); text-transform: uppercase; letter-spacing: .8px; }
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; } .row .t { flex: 1; min-width: 0; } .row .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art { background: radial-gradient(ellipse at 50% 30%, #18243A, #0B111B 75%); border-radius: 10px; padding: 3px; flex: none; display: grid; place-items: center; }
+.sev { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 750; padding: 3px 9px; border-radius: 99px; letter-spacing: .4px; text-transform: uppercase; white-space: nowrap; }
+.sev.ok { background: rgba(34,197,94,.14); color: #86EFAC; } .sev.bad { background: rgba(239,68,68,.16); color: #FCA5A5; } .sev.warn { background: rgba(245,158,11,.16); color: #FCD34D; } .sev.unk { background: rgba(148,163,184,.14); color: #CBD5E1; } .sev.info { background: rgba(59,130,246,.16); color: #93C5FD; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.card { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; gap: 12px; }
+.card.off { border-color: rgba(239,68,68,.45); }
+.card .b { flex: 1; min-width: 0; } .card .b b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; } .tg { font-size: 10.5px; padding: 1px 7px; border-radius: 6px; background: #17233A; color: #9DB5D8; font-family: ui-monospace, Consolas, monospace; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+.fchip { background: var(--panel); border: 1px solid var(--line2); border-radius: 99px; padding: 6px 12px; font-size: 12.5px; color: var(--mute); }
+.fchip.on { background: rgba(59,130,246,.18); border-color: var(--blue); color: #fff; }
+.radar { position: relative; width: 130px; height: 130px; flex: none; }
+.radar .sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(34,211,238,.5), rgba(34,211,238,0) 70deg, transparent 360deg); animation: spin 2.4s linear infinite; }
+.radar.idle .sweep { animation-duration: 8s; opacity: .35; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .form .full { grid-column: 1 / -1; }
+.logs { background: #05080D; border: 1px solid var(--line); border-radius: 12px; padding: 12px; height: 420px; overflow: auto; font: 12px/1.55 ui-monospace, Consolas, monospace; color: #B8C7DC; white-space: pre-wrap; }
+.scrim { position: fixed; inset: 0; background: rgba(2,5,10,.66); backdrop-filter: blur(3px); z-index: 20; display: flex; align-items: flex-start; justify-content: center; padding-top: 7vh; }
+.modal { width: min(640px, 94vw); max-height: 86vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line2); border-radius: 18px; padding: 20px 22px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.modal h3 { margin: 0 0 14px; font-size: 18px; } .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.result { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+.result.ok { background: rgba(34,197,94,.1); border: 1px solid rgba(34,197,94,.35); } .result.bad { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.35); }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1E293B; border: 1px solid var(--line2); padding: 11px 18px; border-radius: 12px; z-index: 40; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.empty { text-align: center; padding: 26px 10px; color: var(--mute); }
+.gate { height: 100vh; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 20%, #0E1F3D, var(--bg) 60%); }
+.gate form { width: 390px; background: var(--panel); border: 1px solid var(--line2); border-radius: 20px; padding: 28px; text-align: center; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.gate input { margin: 8px 0; }
+.kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 13px; } .kv div:nth-child(odd) { color: var(--mute); }
+.step { display: flex; gap: 12px; margin: 10px 0; } .step i { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--blue); display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; }
+@media (max-width: 1000px) { .g4 { grid-template-columns: 1fr 1fr; } .g2 { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .shell { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<div id="gate" class="gate" hidden>
+  <form id="gateForm">
+    <img src="/icon.svg" width="60" height="60" alt="">
+    <h2 style="margin:10px 0 2px;letter-spacing:3px">VIGIL EDGE</h2>
+    <div class="muted" id="gateText" style="margin-bottom:12px">On-prem console</div>
+    <input id="pw1" type="password" placeholder="Console password" autocomplete="current-password">
+    <input id="pw2" type="password" placeholder="Repeat the password" autocomplete="new-password" hidden>
+    <button class="primary" style="width:100%;margin-top:8px" id="gateBtn">Sign in</button>
+    <p id="gateErr" style="color:#FCA5A5;min-height:20px"></p>
+  </form>
+</div>
+
+<div id="app" class="shell" hidden>
+  <aside>
+    <div class="brand"><img src="/icon.svg" width="32" height="32" alt=""><div><b>VIGIL</b><small>Edge · on-prem</small></div></div>
+    <div class="edgebadge"><div style="font-weight:650" id="sbEdge">…</div><div class="dim" id="sbHost"></div></div>
+    <button class="nav on" data-tab="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</button>
+    <button class="nav" data-tab="scan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18 6"/></svg>Network scan<span class="n" id="nScan"></span></button>
+    <button class="nav" data-tab="devices"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Devices<span class="n" id="nDev"></span></button>
+    <button class="nav" data-tab="controllers"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01M11 12h.01M15 12h3"/></svg>Control systems<span class="n" id="nCtl"></span></button>
+    <button class="nav" data-tab="cloud"><svg viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8z"/></svg>Cloud link</button>
+    <button class="nav" data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings &amp; logs</button>
+    <div class="foot"><span class="dim" id="sbVer"></span><button class="sm ghost" id="logout" style="margin-left:auto">Sign out</button></div>
+  </aside>
+  <div class="main">
+    <div class="top">
+      <span class="pill" id="cloudPill"><span class="dot"></span>Cloud</span>
+      <span class="pill" id="scanPill"><span class="dot"></span>Scan</span>
+      <span class="pill" id="devPill"><span class="dot"></span>Devices</span>
+      <span class="dim" style="margin-left:auto" id="clock"></span>
+    </div>
+    <div class="content">
+
+      <section data-view="overview">
+        <h1>Overview</h1><p class="sub">This PC is the VIGIL edge for the site. It keeps monitoring even when the internet is down, and sends everything to the cloud when it is back.</p>
+        <div class="grid g4" id="kpis"></div>
+        <div class="grid g2" style="margin-top:14px">
+          <div class="panel"><h2>Devices needing attention</h2><div id="ovAttn"></div></div>
+          <div class="panel"><h2>This edge</h2><div class="kv" id="ovEdge"></div></div>
+        </div>
+        <div class="panel" style="margin-top:14px" id="ovSetup" hidden><h2>Finish setting up</h2><div id="ovSteps"></div></div>
+      </section>
+
+      <section data-view="scan" hidden>
+        <div class="head"><div><h1>Network scan</h1><p class="sub">Finds AV, control, camera and network devices on this PC's networks (ARP, mDNS/Bonjour, SSDP, ONVIF, SNMP, PJLink, HTTP/TLS) and suggests a driver.</p></div></div>
+        <div class="panel" style="display:flex;gap:22px;align-items:center;margin-bottom:14px">
+          <div class="radar idle" id="radar"></div>
+          <div style="flex:1">
+            <div style="font-size:22px;font-weight:700" id="scanBig">—</div><div class="muted" id="scanInfo"></div>
+            <div style="display:flex;gap:8px;margin-top:12px;max-width:640px"><input id="scanNets" placeholder="Networks to scan, e.g. 192.168.1.0/24, 10.10.20.0/24 (empty = this PC's networks)"><button class="primary" id="scanBtn" style="white-space:nowrap">Scan now</button></div>
+          </div>
+        </div>
+        <div class="filters" id="scanFilter"><button class="fchip on" data-sf="all">All</button><button class="fchip" data-sf="new">Ready to add</button><button class="fchip" data-sf="mon">Monitored</button><button class="fchip" data-sf="unk">Unidentified</button></div>
+        <div class="cards" id="scanCards"></div>
+      </section>
+
+      <section data-view="devices" hidden>
+        <div class="head"><div><h1>Devices</h1><p class="sub">Devices this edge monitors directly. Edit, test, control or remove them here; changes reach the cloud dashboard automatically.</p></div>
+          <div class="tools"><button class="primary" id="addManual">Add device</button></div></div>
+        <div class="cards" id="devCards"></div>
+      </section>
+
+      <section data-view="controllers" hidden>
+        <div class="head"><div><h1>Control systems</h1><p class="sub">Crestron, Q-SYS, Extron, AMX, Control4 and RTI processors running the VIGIL agent report their health and every device they control.</p></div>
+          <div class="tools"><button class="primary" id="addCtl">Add control system</button></div></div>
+        <div class="panel" style="margin-bottom:14px"><div class="kv" id="gwInfo"></div></div>
+        <div class="cards" id="ctlCards"></div>
+      </section>
+
+      <section data-view="cloud" hidden>
+        <h1>Cloud link</h1><p class="sub">Connect this edge to the VIGIL cloud dashboard. Only outgoing HTTPS is used: no ports need to be opened on the site firewall.</p>
+        <div class="grid g2">
+          <div class="panel"><h2>Status</h2><div class="kv" id="cloudKv"></div><div style="margin-top:14px" id="cloudBtns"></div></div>
+          <div class="panel" id="pairPanel"><h2>Pair with the cloud</h2>
+            <div class="step"><i>1</i><div>In the cloud dashboard open <b>Edges &amp; controllers</b> → <b>Add edge</b>, choose the site and copy the pairing code.</div></div>
+            <div class="step"><i>2</i><div>Enter the dashboard address and the code here.</div></div>
+            <div class="form" style="margin-top:12px"><div class="full"><label>Cloud dashboard address</label><input id="pairUrl" placeholder="https://vigil.yourcompany.com"></div>
+              <div class="full"><label>Pairing code</label><input id="pairCode" placeholder="ABCD-EFGH" style="text-transform:uppercase;letter-spacing:3px;font-weight:700"></div></div>
+            <button class="primary" id="pairBtn" style="margin-top:14px">Pair this edge</button>
+            <div id="pairRes"></div>
+          </div>
+        </div>
+      </section>
+
+      <section data-view="settings" hidden>
+        <h1>Settings &amp; logs</h1><p class="sub">Scanning schedule, history kept on this PC, console password and the edge's log.</p>
+        <div class="grid g2">
+          <div class="panel"><h2>Scanning and history</h2>
+            <div class="form">
+              <div><label>Scan every (minutes, -1 = only when asked)</label><input id="setIv" type="number"></div>
+              <div><label>Keep history on this PC (days)</label><input id="setRet" type="number"></div>
+              <div class="full"><label>Networks to scan (empty = this PC's own networks)</label><input id="setNets" placeholder="192.168.1.0/24, 10.10.20.0/24"></div>
+            </div>
+            <button class="primary" id="setSave" style="margin-top:14px">Save</button><span class="dim" style="margin-left:10px">History change applies after the next restart.</span>
+          </div>
+          <div class="panel"><h2>Console password</h2>
+            <div class="form"><div class="full"><label>Current password</label><input id="pwOld" type="password"></div><div><label>New password</label><input id="pwNew" type="password"></div><div><label>Repeat</label><input id="pwNew2" type="password"></div></div>
+            <button id="pwSave" style="margin-top:14px">Change password</button>
+          </div>
+        </div>
+        <div class="panel" style="margin-top:14px"><h2>Log <span style="margin-left:auto"><button class="sm" id="logRefresh">Refresh</button></span></h2><div class="logs" id="logs"></div></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div id="modalRoot"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/devices.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const art = (d, size, online) => VigilArt.deviceArt(d, size, online);
+let S = { tab: 'overview', st: null, drivers: [], sf: 'all' };
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { 'content-type': 'application/json', 'X-Vigil': '1' }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith('/api/login')) { gate(); throw new Error('signed out'); }
+  if (!r.ok) { const e = new Error(j.error || r.statusText); e.data = j; throw e; }
+  return j;
+}
+function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 3800); }
+function ago(t) { if (!t || String(t).startsWith('0001')) return 'never'; const s = Math.round((Date.now() - Date.parse(t)) / 1000); return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; }
+function dur(sec) { const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; }
+const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'device';
+
+// ---------- sign-in ----------
+let gateMode = 'login';
+async function gate() {
+  $('app').hidden = true; $('gate').hidden = false;
+  const s = await (await fetch('/api/session')).json();
+  if (s.authed) return start();
+  gateMode = s.setup ? 'login' : (s.local ? 'setup' : 'blocked');
+  $('pw2').hidden = gateMode !== 'setup';
+  $('pw1').hidden = $('gateBtn').hidden = gateMode === 'blocked';
+  $('gateText').textContent = gateMode === 'setup' ? 'Welcome. Create the console password for this edge (at least 8 characters).' :
+    gateMode === 'blocked' ? 'This edge has no console password yet. Open http://localhost:8080 on the edge PC itself to create one.' : 'On-prem console · sign in';
+  $('gateBtn').textContent = gateMode === 'setup' ? 'Create password' : 'Sign in';
+  $('pw1').autocomplete = gateMode === 'setup' ? 'new-password' : 'current-password';
+  $('pw1').focus();
+}
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('gateErr').textContent = '';
+  try {
+    if (gateMode === 'setup') {
+      if ($('pw1').value !== $('pw2').value) throw new Error('The two passwords are different');
+      await api('POST', '/api/setup', { password: $('pw1').value });
+    } else await api('POST', '/api/login', { password: $('pw1').value });
+    $('pw1').value = $('pw2').value = '';
+    start();
+  } catch (err) { $('gateErr').textContent = err.message; }
+});
+$('logout').onclick = async () => { await api('POST', '/api/logout').catch(() => {}); gate(); };
+
+// ---------- render ----------
+function render() {
+  const st = S.st; if (!st) return;
+  const e = st.edge, c = st.cloud, d = st.discovery, devs = st.devices || [], ctl = st.controllers || [];
+  const on = devs.filter((x) => x.online).length, off = devs.length - on;
+  $('sbEdge').textContent = e.id; $('sbHost').textContent = `${e.hostname} · ${(e.ips || []).join(', ')}`; $('sbVer').textContent = 'v' + e.version;
+  $('nDev').textContent = devs.length || ''; $('nDev').className = 'n' + (off ? ' red' : '');
+  const ready = (d.devices || []).filter((x) => x.driver && !adopted(x)).length;
+  $('nScan').textContent = ready || ''; $('nCtl').textContent = ctl.length || '';
+  const cloudState = !c.paired ? ['', 'Cloud: not paired (on-prem only)'] : c.connected ? ['ok', 'Cloud: connected'] : ['bad pulse', 'Cloud: offline, saving locally'];
+  $('cloudPill').innerHTML = `<span class="dot ${cloudState[0]}"></span>${cloudState[1]}`;
+  $('scanPill').innerHTML = d.status.running ? '<span class="dot warn pulse"></span>Scanning…' : `<span class="dot ${d.status.error ? 'bad' : 'ok'}"></span>Last scan ${ago(d.status.lastScan)}`;
+  $('devPill').innerHTML = `<span class="dot ${off ? 'bad' : devs.length ? 'ok' : ''}"></span>${on}/${devs.length} devices online`;
+  const t = S.tab;
+  if (t === 'overview') renderOverview();
+  if (t === 'scan') renderScan();
+  if (t === 'devices') renderDevices();
+  if (t === 'controllers') renderControllers();
+  if (t === 'cloud') renderCloud();
+}
+const adopted = (x) => (S.st.devices || []).some((d) => d.host === x.ip || d.id === 'disc-' + x.ip.replace(/\./g, '-'));
+
+function renderOverview() {
+  const st = S.st, e = st.edge, c = st.cloud, devs = st.devices || [], ctl = st.controllers || [], d = st.discovery;
+  const on = devs.filter((x) => x.online).length;
+  const k = (v, l, col) => `<div class="panel kpi"><div class="v" style="color:${col || 'inherit'}">${v}</div><div class="l">${l}</div></div>`;
+  $('kpis').innerHTML = k(`${on}<small>/${devs.length}</small>`, 'Devices online', devs.length && on < devs.length ? '#FCA5A5' : '') +
+    k(`${ctl.filter((x) => x.connected).length}<small>/${ctl.length}</small>`, 'Control systems connected') +
+    k((d.devices || []).length, 'Found on the network') +
+    k(!c.paired ? 'Off' : c.connected ? 'Live' : 'Offline', 'Cloud link', !c.paired ? '#94A3B8' : c.connected ? '#86EFAC' : '#FCA5A5');
+  const bad = devs.filter((x) => !x.online);
+  $('ovAttn').innerHTML = bad.length ? bad.map((x) => `<div class="row"><div class="art">${art(x, 46, false)}</div><div class="t"><b>${esc(x.name || x.id)}</b><span class="dim">${esc(x.host || '')} · ${esc(x.error || 'not responding')}</span></div><span class="sev bad">Offline</span></div>`).join('')
+    : `<div class="empty">${devs.length ? 'Every device is responding.' : 'No devices yet. Run a network scan and add what it finds.'}</div>`;
+  $('ovEdge').innerHTML = [['Edge ID', e.id], ['Site', e.site || '—'], ['Computer', e.hostname], ['Addresses', (e.ips || []).join(', ')], ['Version', e.version + ' · ' + e.os], ['Running for', dur(e.uptimeSec)],
+    ['Console', e.console], ['Cloud', c.paired ? c.url : 'not paired'], ['Last delivery', c.paired ? ago(c.lastDelivery) : '—']].map(([a, b]) => `<div>${a}</div><div class="${a === 'Edge ID' || a === 'Cloud' ? 'mono' : ''}">${esc(b)}</div>`).join('');
+  const steps = [];
+  if (!c.paired) steps.push(['Pair with the cloud dashboard', 'cloud']);
+  if (!(d.devices || []).length) steps.push(['Run the first network scan', 'scan']);
+  if (!devs.length) steps.push(['Add devices to monitor', 'scan']);
+  $('ovSetup').hidden = !steps.length;
+  $('ovSteps').innerHTML = steps.map(([s, tab], i) => `<div class="step"><i>${i + 1}</i><div style="flex:1;align-self:center">${s}</div><button class="sm" data-go="${tab}">Open</button></div>`).join('');
+}
+
+function renderScan() {
+  const d = S.st.discovery, list = d.devices || [], s = d.status;
+  $('radar').className = 'radar' + (s.running ? '' : ' idle');
+  const blips = list.map((x) => { const n = Number(x.ip.split('.').pop()) || 1, a = (n * 137.5) % 360 * Math.PI / 180, r = adopted(x) ? 20 : x.driver ? 38 : 54;
+    return `<circle cx="${65 + Math.cos(a) * r}" cy="${65 + Math.sin(a) * r}" r="3.4" fill="${adopted(x) ? '#22C55E' : x.driver ? '#22D3EE' : '#64748B'}"/>`; }).join('');
+  $('radar').innerHTML = `<svg width="130" height="130" style="position:absolute;inset:0"><circle cx="65" cy="65" r="62" fill="#08121F" stroke="#16304D"/><circle cx="65" cy="65" r="41" fill="none" stroke="#16304D"/><circle cx="65" cy="65" r="20" fill="none" stroke="#16304D"/>${blips}<circle cx="65" cy="65" r="3.5" fill="#22D3EE"/></svg><div class="sweep"></div>`;
+  $('scanBig').textContent = s.running ? 'Scanning the network…' : `${list.length} devices found`;
+  $('scanInfo').textContent = s.running ? `Started ${ago(s.startedAt)} · ${(s.scope || []).join(', ')}. This usually takes 30–90 seconds.` :
+    s.error ? 'Last scan failed: ' + s.error : list.length ? `Last scan ${ago(s.lastScan)} · ${(s.scope || []).join(', ')}` : 'No scan yet.';
+  $('scanBtn').disabled = s.running;
+  const rank = (x) => (x.driver && !adopted(x) ? 0 : adopted(x) ? 1 : x.kind && !x.kind.startsWith('Unknown') ? 2 : 3);
+  const f = list.filter((x) => S.sf === 'all' || (S.sf === 'new' && x.driver && !adopted(x)) || (S.sf === 'mon' && adopted(x)) || (S.sf === 'unk' && (!x.kind || x.kind.startsWith('Unknown'))))
+    .sort((a, b) => rank(a) - rank(b) || a.ip.localeCompare(b.ip, undefined, { numeric: true }));
+  $('scanCards').innerHTML = f.map((x) => {
+    const title = x.name || x.hostname || x.kind || x.ip, look = { class: x.kind, vendor: x.vendor, model: x.model, name: x.name || x.hostname };
+    const act = adopted(x) ? '<span class="sev ok">Monitored</span>' : `<button class="sm ${x.driver ? 'primary' : ''}" data-adopt="${esc(x.ip)}">${x.driver ? 'Add' : 'Add with a driver…'}</button>`;
+    return `<div class="card"><div class="art" style="width:78px;height:64px">${art(look, 70)}</div><div class="b"><b>${esc(title)}</b>
+      <div class="mono" style="color:#A9C4EA">${esc(x.ip)} <span class="dim">${esc(x.mac || '')}</span></div>
+      <div class="dim">${esc(x.kind || 'Unknown')}${x.vendor || x.model ? ' · ' + esc([x.vendor, x.model].filter(Boolean).join(' ')) : ''}</div>
+      <div class="tags">${(x.openPorts || []).slice(0, 8).map((p) => `<span class="tg">${p}</span>`).join('')}${(x.services || []).slice(0, 3).map((p) => `<span class="tg" style="color:#C4B5FD">${esc(p)}</span>`).join('')}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="dim">${x.driver ? 'Suggested: ' + esc(x.driver) : 'via ' + esc((x.sources || []).join(', '))}</span>${act}</div></div></div>`;
+  }).join('') || `<div class="empty panel" style="grid-column:1/-1">${list.length ? 'Nothing in this view.' : 'Press Scan now to look for devices.'}</div>`;
+}
+
+function renderDevices() {
+  const devs = S.st.devices || [];
+  $('devCards').innerHTML = devs.map((d) => {
+    const pts = Object.entries(d.points || {}).slice(0, 6);
+    return `<div class="card ${d.online ? '' : 'off'}"><div class="art" style="width:96px;height:80px">${art(d, 88, d.online)}</div><div class="b">
+      <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(d.name || d.id)}</b><span class="sev ${d.online ? 'ok' : 'bad'}">${d.online ? 'Online' : 'Offline'}</span></div>
+      <div class="mono" style="color:#A9C4EA">${esc(d.host || '—')}</div>
+      <div class="dim">${esc(d.room || 'No room')} · ${esc(d.vendor || '')} ${esc(d.class || '')} · <span class="mono">${esc(d.driver)}</span></div>
+      ${d.online ? '' : `<div class="dim" style="color:#FCA5A5">${esc(d.error || 'not responding')}</div>`}
+      <div class="tags">${pts.map(([k, v]) => `<span class="tg">${esc(k)}: ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`).join('')}</div>
+      <div class="acts">${(d.commands || []).map((c) => `<button class="sm" data-cmd="${esc(c)}" data-id="${esc(d.id)}">${esc(c)}</button>`).join('')}
+        <button class="sm" data-edit="${esc(d.id)}">Edit</button><button class="sm danger" data-del="${esc(d.id)}">Remove</button></div></div></div>`;
+  }).join('') || '<div class="empty panel" style="grid-column:1/-1">No devices yet. Add them from Network scan, or with Add device.</div>';
+}
+
+function renderControllers() {
+  const g = S.st.gateway, ctl = S.st.controllers || [];
+  $('gwInfo').innerHTML = `<div>Secure listener</div><div class="mono">${esc(g.listen || 'off')}${g.tls ? ' · TLS' : ''}</div><div>LAN token listener</div><div class="mono">${esc(g.plainListen || 'off')}</div>`;
+  $('ctlCards').innerHTML = ctl.map((a) => {
+    const h = a.health || {};
+    return `<div class="card ${a.connected ? '' : 'off'}"><div class="art" style="width:96px;height:80px">${art('controller', 88, a.connected)}</div><div class="b">
+      <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(a.id)}</b><span class="sev ${a.connected ? 'ok' : a.neverConnected ? 'unk' : 'bad'}">${a.connected ? 'Connected' : a.neverConnected ? 'Waiting' : 'Disconnected'}</span></div>
+      <div class="dim">${esc([a.platform, a.model, a.firmware].filter(Boolean).join(' · ') || 'Load the VIGIL agent on the processor')}${a.lanIp ? ' · LAN ' + esc(a.lanIp) : ''}</div>
+      <div class="tags">${Object.entries(h).slice(0, 5).map(([k, v]) => `<span class="tg">${esc(k)}: ${esc(String(v).slice(0, 30))}</span>`).join('')}</div>
+      <div class="dim">${(a.devices || []).length} devices reported · seen ${ago(a.lastSeen)}</div>
+      <div class="acts"><button class="sm danger" data-ctldel="${esc(a.id)}">Remove</button></div></div></div>`;
+  }).join('') || '<div class="empty panel" style="grid-column:1/-1">No control system yet. Add one to get its agent settings file.</div>';
+}
+
+function renderCloud() {
+  const c = S.st.cloud, e = S.st.edge;
+  $('cloudKv').innerHTML = [['State', !c.paired ? 'Not paired: on-prem only' : c.connected ? 'Connected' : 'Offline: saving data locally until the link is back'],
+    ['Cloud address', c.url || '—'], ['Edge ID', e.id], ['Site', e.site || '—'], ['Last delivery', c.paired ? ago(c.lastDelivery) : '—'], ['Waiting to send', c.backlogBatch ? c.backlogBatch + ' records' : 'nothing']]
+    .map(([a, b]) => `<div>${a}</div><div>${esc(b)}</div>`).join('');
+  $('cloudBtns').innerHTML = c.paired ? '<button class="danger" id="unpair">Disconnect from the cloud</button>' : '';
+  $('pairPanel').querySelector('h2').textContent = c.paired ? 'Pair with a different cloud' : 'Pair with the cloud';
+  if (!$('pairUrl').value && c.url) $('pairUrl').value = c.url;
+}
+
+// ---------- modals ----------
+function modal(html, mount) {
+  $('modalRoot').innerHTML = `<div class="scrim" id="scrim"><div class="modal">${html}</div></div>`;
+  $('scrim').addEventListener('click', (e) => { if (e.target.id === 'scrim' || e.target.dataset.close !== undefined) $('modalRoot').innerHTML = ''; });
+  mount && mount();
+}
+const close = () => { $('modalRoot').innerHTML = ''; };
+
+function deviceForm(init, isEdit) {
+  const opts = S.drivers.map((d) => `<option value="${esc(d.id)}">${esc(d.vendor)} · ${esc(d.family || d.id)}${d.class ? ' (' + esc(d.class) + ')' : ''}</option>`).join('');
+  modal(`<h3>${isEdit ? 'Edit device' : 'Add device'}</h3>
+    <div class="form">
+      <div><label>Name</label><input id="fName" value="${esc(init.name || '')}" placeholder="Boardroom display"></div>
+      <div><label>Room</label><input id="fRoom" value="${esc(init.room || '')}" placeholder="Boardroom"></div>
+      <div><label>IP address or host name</label><input id="fHost" value="${esc(init.host || '')}" placeholder="192.168.1.50"></div>
+      <div><label>Port (empty = driver default)</label><input id="fPort" type="number" value="${init.port || ''}"></div>
+      <div class="full"><label>Driver</label><select id="fDrv">${opts}</select><div class="dim" id="fDrvInfo" style="margin-top:4px"></div></div>
+      <div class="full" id="fPwWrap" hidden><label>Device password (if the device asks for one)</label><input id="fPw" type="password" autocomplete="off"></div>
+      <div><label>Device ID ${isEdit ? '' : '(auto)'}</label><input id="fId" class="mono" value="${esc(init.id || '')}" ${isEdit ? 'disabled' : ''}></div>
+    </div>
+    <div id="fRes"></div>
+    <div class="actions"><button data-close>Cancel</button><button id="fTest">Test connection</button><button class="primary" id="fSave">${isEdit ? 'Save' : 'Add and monitor'}</button></div>`, () => {
+    $('fDrv').value = init.driver || (S.drivers.find((d) => d.id === 'generic.presence') || S.drivers[0] || {}).id;
+    const drvInfo = () => { const d = S.drivers.find((x) => x.id === $('fDrv').value) || {};
+      $('fDrvInfo').textContent = `${d.transport === 'presence' ? 'Checks the device answers on the network (ping / ARP).' : d.transport === 'tcpcheck' ? 'Checks control ports ' + (d.ports || []).join(', ') + '.' : 'Talks to the device over ' + (d.transport || '') + (d.port ? ' port ' + d.port : '') + ' and reads its status.'}${d.commands && d.commands.length ? ' Controls: ' + d.commands.join(', ') + '.' : ''}`;
+      $('fPwWrap').hidden = !/pjlink/i.test(d.id || ''); };
+    $('fDrv').onchange = drvInfo; drvInfo();
+    if (!isEdit) $('fName').oninput = () => { if (!$('fId').dataset.touched) $('fId').value = slug($('fName').value || $('fHost').value); };
+    $('fId').oninput = () => { $('fId').dataset.touched = '1'; };
+    const read = () => { const dc = { id: $('fId').value.trim() || slug($('fName').value || $('fHost').value), name: $('fName').value.trim(), room: $('fRoom').value.trim(), host: $('fHost').value.trim(), driver: $('fDrv').value };
+      if ($('fPort').value) dc.port = Number($('fPort').value);
+      const params = { ...(init.params || {}) }; if ($('fPw').value) params.password = $('fPw').value; if (Object.keys(params).length) dc.params = params;
+      return dc; };
+    $('fTest').onclick = async () => {
+      $('fRes').innerHTML = '<div class="result">Testing…</div>'; $('fTest').disabled = true;
+      try { const r = await api('POST', '/api/devices/test', read());
+        $('fRes').innerHTML = `<div class="result ok"><b>The device answered.</b> ${esc(Object.entries(r.points || {}).map(([k, v]) => k + ': ' + v).join(' · '))}</div>`;
+      } catch (e) { $('fRes').innerHTML = `<div class="result bad"><b>No answer.</b> ${esc(e.message)}. Check the address, port and driver.</div>`; }
+      $('fTest').disabled = false;
+    };
+    $('fSave').onclick = async () => {
+      const dc = read(); if (!dc.host) return toast('Enter the IP address');
+      try { if (isEdit) await api('PUT', '/api/devices/' + encodeURIComponent(init.id), dc); else await api('POST', '/api/devices', dc);
+        close(); toast(isEdit ? 'Saved' : `${dc.name || dc.id} is now monitored`); load(); } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function controllerForm() {
+  modal(`<h3>Add control system</h3>
+    <div class="form"><div><label>Name (ID)</label><input id="cId" placeholder="rmc4-boardroom" class="mono"></div>
+      <div><label>Processor IP (only for Crestron SIMPL+ agent)</label><input id="cIp" placeholder="192.168.1.102"></div></div>
+    <p class="dim">The edge creates a secret for this processor. Copy the settings below into the VIGIL agent on the processor (Crestron: /user/vigil/agent.json, or the SIMPL+ module parameters).</p>
+    <div id="cRes"></div>
+    <div class="actions"><button data-close>Close</button><button class="primary" id="cSave">Create</button></div>`, () => {
+    $('cSave').onclick = async () => {
+      try { const r = await api('POST', '/api/controllers', { id: $('cId').value.trim(), ip: $('cIp').value.trim() });
+        const text = JSON.stringify(r, null, 2);
+        $('cRes').innerHTML = `<label>Agent settings (shown once: save them now)</label><textarea class="mono" rows="9" readonly id="cTxt">${esc(text)}</textarea>
+          <div class="acts"><button class="sm" id="cCopy">Copy</button><button class="sm" id="cDl">Download agent.json</button></div>`;
+        $('cCopy').onclick = () => { navigator.clipboard.writeText(text).then(() => toast('Copied'), () => { $('cTxt').select(); document.execCommand('copy'); toast('Copied'); }); };
+        $('cDl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = 'agent.json'; a.click(); };
+        $('cSave').hidden = true; load();
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+function confirmBtn(btn, q) { if (btn.dataset.armed) return true; btn.dataset.armed = '1'; const t = btn.textContent; btn.textContent = q; setTimeout(() => { delete btn.dataset.armed; btn.textContent = t; }, 3000); return false; }
+
+// ---------- events ----------
+document.addEventListener('click', async (ev) => {
+  const t = ev.target.closest('button'); if (!t) return;
+  try {
+    if (t.dataset.tab || t.dataset.go) {
+      S.tab = t.dataset.tab || t.dataset.go;
+      document.querySelectorAll('.nav').forEach((n) => n.classList.toggle('on', n.dataset.tab === S.tab));
+      document.querySelectorAll('[data-view]').forEach((v) => v.hidden = v.dataset.view !== S.tab);
+      if (S.tab === 'settings') loadSettings();
+      return render();
+    }
+    if (t.dataset.sf) { S.sf = t.dataset.sf; document.querySelectorAll('#scanFilter .fchip').forEach((b) => b.classList.toggle('on', b === t)); return renderScan(); }
+    if (t.id === 'scanBtn') { await api('POST', '/api/scan', { subnets: $('scanNets').value }); toast('Scan started'); setTimeout(load, 800); return; }
+    if (t.dataset.adopt) {
+      const x = S.st.discovery.devices.find((d) => d.ip === t.dataset.adopt);
+      return deviceForm({ name: x.name || x.hostname || (x.vendor ? x.vendor + ' ' : '') + (x.kind || 'device'), host: x.ip, driver: x.driver, room: '', id: 'disc-' + x.ip.replace(/\./g, '-') }, false);
+    }
+    if (t.id === 'addManual') return deviceForm({}, false);
+    if (t.dataset.edit) { const d = S.st.devices.find((x) => x.id === t.dataset.edit); return deviceForm({ ...d }, true); }
+    if (t.dataset.del) { if (confirmBtn(t, 'Remove?')) { await api('DELETE', '/api/devices/' + encodeURIComponent(t.dataset.del)); toast('Removed'); load(); } return; }
+    if (t.dataset.cmd) { t.disabled = true; try { await api('POST', '/api/command/' + t.dataset.id, { action: t.dataset.cmd }); toast(`${t.dataset.cmd}: done`); } finally { t.disabled = false; } return load(); }
+    if (t.id === 'addCtl') return controllerForm();
+    if (t.dataset.ctldel) { if (confirmBtn(t, 'Remove?')) { await api('DELETE', '/api/controllers/' + encodeURIComponent(t.dataset.ctldel)); toast('Removed'); load(); } return; }
+    if (t.id === 'pairBtn') {
+      t.disabled = true; $('pairRes').innerHTML = '<div class="result">Pairing…</div>';
+      try { const r = await api('POST', '/api/cloud/pair', { url: $('pairUrl').value.trim(), code: $('pairCode').value.trim() });
+        $('pairRes').innerHTML = `<div class="result ok"><b>Paired.</b> This edge is now <span class="mono">${esc(r.edge)}</span> on site <b>${esc(r.site)}</b>. Devices appear in the cloud dashboard within a minute.</div>`; $('pairCode').value = '';
+      } catch (e) { $('pairRes').innerHTML = `<div class="result bad">${esc(e.message)}</div>`; }
+      t.disabled = false; return load();
+    }
+    if (t.id === 'unpair') { if (confirmBtn(t, 'Disconnect? Click again')) { await api('POST', '/api/cloud/unpair'); toast('Disconnected: running on-prem only'); load(); } return; }
+    if (t.id === 'setSave') { await api('PUT', '/api/settings', { scanIntervalMin: Number($('setIv').value), retentionDays: Number($('setRet').value), scanSubnets: $('setNets').value }); return toast('Saved'); }
+    if (t.id === 'pwSave') {
+      if ($('pwNew').value !== $('pwNew2').value) return toast('The new passwords are different');
+      await api('POST', '/api/password', { old: $('pwOld').value, new: $('pwNew').value }); $('pwOld').value = $('pwNew').value = $('pwNew2').value = ''; return toast('Password changed');
+    }
+    if (t.id === 'logRefresh') return loadLogs();
+  } catch (e) { if (e.message !== 'signed out') toast(e.message); }
+});
+
+async function loadSettings() {
+  const s = await api('GET', '/api/settings');
+  $('setIv').value = s.scanIntervalMin; $('setRet').value = s.retentionDays; $('setNets').value = s.scanSubnets || '';
+  loadLogs();
+}
+async function loadLogs() { const l = await api('GET', '/api/logs?n=400'); const el = $('logs'); el.textContent = l.join('\n'); el.scrollTop = el.scrollHeight; }
+
+async function load() {
+  try { S.st = await api('GET', '/api/status'); render(); } catch (e) { if (e.message !== 'signed out') console.error(e); }
+}
+async function start() {
+  $('gate').hidden = true; $('app').hidden = false;
+  S.drivers = await api('GET', '/api/drivers').catch(() => []);
+  await load();
+}
+setInterval(() => { $('clock').textContent = new Date().toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }); }, 1000);
+setInterval(() => { if (!$('app').hidden && !$('modalRoot').innerHTML) load(); }, 4000);
+gate();
+</script>
+</body>
+</html>

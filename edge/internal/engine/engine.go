@@ -54,6 +54,7 @@ type Snapshot struct {
 	Room     string         `json:"room"`
 	Driver   string         `json:"driver"`
 	Host     string         `json:"host,omitempty"`
+	Port     int            `json:"port,omitempty"`
 	Vendor   string         `json:"vendor"`
 	Class    string         `json:"class"`
 	Online   bool           `json:"online"`
@@ -154,8 +155,22 @@ func (d *Device) runCheck(ctx context.Context) {
 	if err != nil || iv < 5*time.Second {
 		iv = 30 * time.Second
 	}
-	timeout := time.Duration(d.drv.Transport.TimeoutMs) * time.Millisecond
 	for {
+		d.checkOnce()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(iv):
+		}
+	}
+}
+
+func (d *Device) checkOnce() {
+	timeout := time.Duration(d.drv.Transport.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	{
 		var open []string
 		var best time.Duration
 		for _, p := range d.drv.Transport.Ports {
@@ -174,11 +189,6 @@ func (d *Device) runCheck(ctx context.Context) {
 			d.setOffline(fmt.Errorf("no answer on ports %v", d.drv.Transport.Ports))
 		} else {
 			d.update(map[string]any{"openPorts": strings.Join(open, ","), "latencyMs": best.Milliseconds()})
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(iv):
 		}
 	}
 }
@@ -285,7 +295,7 @@ func (d *Device) Snapshot() Snapshot {
 	for k := range d.drv.Commands {
 		cmds = append(cmds, k)
 	}
-	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Host: d.cfg.Host, Vendor: d.drv.Vendor,
+	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Host: d.cfg.Host, Port: d.cfg.Port, Vendor: d.drv.Vendor,
 		Class: d.drv.Class, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
 }
 
@@ -293,11 +303,12 @@ func (d *Device) Snapshot() Snapshot {
 type Engine struct {
 	mu      sync.RWMutex
 	devices map[string]*Device
+	stops   map[string]context.CancelFunc
 }
 
 // New starts every device. Devices whose driver is missing are reported, not fatal.
 func New(ctx context.Context, cfgs []DeviceConfig, drivers map[string]*driver.Driver, sink model.Sink) (*Engine, []error) {
-	e := &Engine{devices: map[string]*Device{}}
+	e := &Engine{devices: map[string]*Device{}, stops: map[string]context.CancelFunc{}}
 	var errs []error
 	for _, c := range cfgs {
 		drv, ok := drivers[c.Driver]
@@ -310,8 +321,7 @@ func New(ctx context.Context, cfgs []DeviceConfig, drivers map[string]*driver.Dr
 			errs = append(errs, err)
 			continue
 		}
-		e.devices[c.ID] = dev
-		go dev.Run(ctx)
+		e.start(ctx, dev)
 	}
 	return e, errs
 }
@@ -327,9 +337,15 @@ func (e *Engine) Add(ctx context.Context, c DeviceConfig, drv *driver.Driver, si
 	if err != nil {
 		return err
 	}
-	e.devices[c.ID] = dev
-	go dev.Run(ctx)
+	e.start(ctx, dev)
 	return nil
+}
+
+func (e *Engine) start(ctx context.Context, dev *Device) {
+	dctx, cancel := context.WithCancel(ctx)
+	e.devices[dev.cfg.ID] = dev
+	e.stops[dev.cfg.ID] = cancel
+	go dev.Run(dctx)
 }
 
 // Snapshots lists every device.

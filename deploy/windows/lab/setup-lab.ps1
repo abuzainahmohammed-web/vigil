@@ -1,5 +1,5 @@
 <#
-  VIGIL one-PC online lab: platform + public HTTPS link (Cloudflare quick tunnel) + edge.
+  VIGIL one-PC online lab: platform + public HTTPS link (Cloudflare quick tunnel) + the VIGIL Edge program.
   Run by VIGIL-Lab-Setup.cmd (which asks Windows for administrator rights).
   Safe to run again: keeps existing data, tokens and secrets.
 #>
@@ -10,7 +10,7 @@ $ProgressPreference = "SilentlyContinue"
 $kit   = Split-Path -Parent $PSScriptRoot          # ...\VIGIL-lab-kit
 $root  = "C:\ProgramData\Pixora\Vigil"
 $log   = "$root\setup.log"
-New-Item -ItemType Directory -Force -Path $root, "$root\bin", "$root\edge", "$root\edge\data", "$root\edge\cert", "$root\platform-data" | Out-Null
+New-Item -ItemType Directory -Force -Path $root, "$root\bin", "$root\edge", "$root\platform-data" | Out-Null
 Start-Transcript -Path $log -Append | Out-Null
 function Step($m) { Write-Host ""; Write-Host "== $m" -ForegroundColor Cyan }
 
@@ -18,6 +18,7 @@ try {
   # 0. Stop a running lab first: Windows locks the files of running programs
   Step "Stopping the running lab (if any)"
   Stop-ScheduledTask -TaskName "VIGIL Lab" -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskName "VIGIL Edge" -ErrorAction SilentlyContinue
   Get-Process vigil-edge, cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -like "$root*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Start-Sleep -Seconds 2
@@ -63,65 +64,36 @@ try {
     ([Convert]::ToBase64String($b) -replace '[+/=]', 'x') | Set-Content -Encoding ascii "$pdata\admin-token.txt"
   }
 
-  # 4. Edge files, certificate and config
-  Step "Edge"
-  Copy-Item -Force "$kit\vigil-edge-windows-amd64.exe" "$root\bin\vigil-edge.exe"
-  Copy-Item -Recurse -Force "$kit\drivers" "$root\edge\"
-  $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" -and $_.PrefixOrigin -ne "WellKnown" } |
-         Sort-Object -Property InterfaceMetric | Select-Object -First 1).IPAddress
-  if (-not (Test-Path "$root\edge\cert\edge-cert.pem")) {
-    & "$root\bin\vigil-edge.exe" -gen-cert "$root\edge\cert" -cert-host $ip | Tee-Object -FilePath "$root\edge\cert\fingerprint.txt"
-  }
-  $pin = (Get-Content "$root\edge\cert\fingerprint.txt" | Select-Object -Last 1).Trim()
-
-  $cfgPath = "$root\edge\edge.json"
-  if (-not (Test-Path $cfgPath)) {
-    $r = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($r)
-    $secret = [Convert]::ToBase64String($r) -replace '[+/=]', 'x'
-    $r2 = New-Object byte[] 18; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($r2)
-    $local = [Convert]::ToBase64String($r2) -replace '[+/=]', 'x'
-    $cfg = [ordered]@{
-      edgeId = "edge-lab-01"; dataDir = "$root\edge\data"; retentionDays = 30; driversDir = "$root\edge\drivers"
-      httpListen = "0.0.0.0:8080"; localToken = $local
-      uplink = [ordered]@{ url = "http://127.0.0.1:8443"; token = (Get-Content $edgeTokenFile).Trim() }
-      controllers = [ordered]@{ listen = "0.0.0.0:47800"; certFile = "$root\edge\cert\edge-cert.pem"; keyFile = "$root\edge\cert\edge-key.pem"; heartbeat = 30; agents = @{ "rmc4-lab" = $secret } }
-      devices = @()
-    }
-    $cfg | ConvertTo-Json -Depth 6 | Set-Content -Encoding ascii $cfgPath
-    # RMC4 agent settings file, ready to copy to /user/vigil/agent.json on the processor
-    [ordered]@{ EdgeHost = $ip; EdgePort = 47800; AgentId = "rmc4-lab"; Secret = $secret; UseTls = $true; PinnedCertSha256 = $pin; Model = "RMC4"; SeqFile = "/user/vigil/seq.txt" } |
-      ConvertTo-Json | Set-Content -Encoding ascii "$root\rmc4-agent.json"
-  }
-
-  # LAN-only token listener for the RMC4's SIMPL+ agent (cannot do TLS/HMAC); only from the RMC4's IP
-  $rmc4Ip = "192.168.1.102"
-  $j = Get-Content $cfgPath -Raw | ConvertFrom-Json
-  if (-not $j.controllers.plainListen) {
-    $j.controllers | Add-Member -Force -NotePropertyName plainListen -NotePropertyValue "0.0.0.0:47801"
-    $j.controllers | Add-Member -Force -NotePropertyName plainAgents -NotePropertyValue ([pscustomobject]@{ "rmc4-lab" = $rmc4Ip })
-    $j | ConvertTo-Json -Depth 8 | Set-Content -Encoding ascii $cfgPath
-    Write-Host "RMC4 token listener enabled on 47801 for $rmc4Ip"
-  }
-  New-NetFirewallRule -DisplayName "VIGIL RMC4 agent (TCP 47801, RMC4 only)" -Direction Inbound -Protocol TCP -LocalPort 47801 -RemoteAddress $rmc4Ip -Action Allow -Profile Any -ErrorAction SilentlyContinue | Out-Null
-
-  # Device list shipped with the kit (lab\devices.json) replaces the edge's list
-  if (Test-Path "$PSScriptRoot\devices.json") {
-    $j = Get-Content $cfgPath -Raw | ConvertFrom-Json
-    $list = Get-Content "$PSScriptRoot\devices.json" -Raw | ConvertFrom-Json
-    $j.devices = @($list | ForEach-Object { $_ })
-    $j | ConvertTo-Json -Depth 8 | Set-Content -Encoding ascii $cfgPath
-    Write-Host "Device list applied: $($j.devices.Count) device(s)"
-  }
-
-  # 5. Firewall (LAN only) and the background runner
-  Step "Firewall and startup task"
-  New-NetFirewallRule -DisplayName "VIGIL controller agents (TCP 47800)" -Direction Inbound -Protocol TCP -LocalPort 47800 -Action Allow -Profile Domain,Private -ErrorAction SilentlyContinue | Out-Null
-  New-NetFirewallRule -DisplayName "VIGIL edge local page (TCP 8080)" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Domain,Private -ErrorAction SilentlyContinue | Out-Null
+  # 4. Lab runner: platform + public link (the edge is a separate program since v0.5)
+  Step "Lab runner (platform and public link)"
   Copy-Item -Force "$PSScriptRoot\lab-run.ps1" "$root\lab-run.ps1"
   $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$root\lab-run.ps1`""
   $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
   Register-ScheduledTask -TaskName "VIGIL Lab" -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings -User "SYSTEM" -RunLevel Highest -Force | Out-Null
   Start-ScheduledTask -TaskName "VIGIL Lab"
+
+  # 5. VIGIL Edge (the real Windows edge program), linked to this platform
+  Step "VIGIL Edge"
+  $old = "$root\edge\edge.json"
+  if (-not (Test-Path $old)) {
+    # First lab on this PC: give the edge the identity the platform enrolled above.
+    $r = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($r)
+    $secret = [Convert]::ToBase64String($r) -replace '[+/=]', 'x'
+    [ordered]@{ edgeId = "edge-lab-01"; uplink = [ordered]@{ url = "http://127.0.0.1:8443"; token = (Get-Content $edgeTokenFile).Trim() }
+      controllers = [ordered]@{ agents = @{ "rmc4-lab" = $secret }; plainAgents = @{ "rmc4-lab" = "192.168.1.102" } }; devices = @() } |
+      ConvertTo-Json -Depth 6 | Set-Content -Encoding ascii $old
+  }
+  if (Test-Path "$PSScriptRoot\devices.json") {
+    $j = Get-Content $old -Raw | ConvertFrom-Json
+    if (-not $j.devices -or $j.devices.Count -eq 0) {
+      $j.devices = @(Get-Content "$PSScriptRoot\devices.json" -Raw | ConvertFrom-Json | ForEach-Object { $_ })
+      $j | ConvertTo-Json -Depth 8 | Set-Content -Encoding ascii $old
+    }
+  }
+  & "$kit\vigil-edge-windows-amd64.exe" install -import $old -quiet
+  if ($LASTEXITCODE -ne 0) { throw "VIGIL Edge installation failed (see above)" }
+  $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" -and $_.PrefixOrigin -ne "WellKnown" } |
+         Sort-Object -Property InterfaceMetric | Select-Object -First 1).IPAddress
 
   Step "Waiting for the public link (up to 90 s)"
   $urlFile = "$root\PUBLIC-URL.txt"
@@ -134,9 +106,8 @@ VIGIL lab is running.
 
 Dashboard (online):   $url
 Admin token (sign in): $((Get-Content "$pdata\admin-token.txt").Trim())
-Edge local page (LAN): http://${ip}:8080
-RMC4 settings file:    $root\rmc4-agent.json   (copy to /user/vigil/agent.json on the RMC4)
-Edge config:           $cfgPath   (add devices here, then restart: Restart-ScheduledTask 'VIGIL Lab')
+Edge console (this PC): http://localhost:8080   (from the network: http://${ip}:8080)
+Edge settings:          C:\ProgramData\Pixora\VIGIL Edge\edge.json   (change devices in the console instead)
 
 The online link changes when this PC restarts; the current one is always in
 $urlFile and on the Public Desktop (VIGIL-LINK.txt).

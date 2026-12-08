@@ -1,197 +1,142 @@
-// Command vigil-edge runs the VIGIL Edge / Agent on a site.
+// Command vigil-edge runs the VIGIL Edge on a site: it monitors devices, scans the network,
+// talks to control-system agents, serves the on-prem console and links to the VIGIL cloud.
 //
-//	vigil-edge -config /etc/vigil/edge.json
+//	vigil-edge -config C:\ProgramData\Pixora\VIGIL Edge\edge.json   run
+//	vigil-edge install [-import <old edge.json>]                    install on Windows (administrator)
+//	vigil-edge uninstall [-purge]                                   remove from Windows
+//	vigil-edge version
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"crypto/rand"
+	"encoding/base64"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/pixora/vigil/edge/internal/ctrlgw"
-	"github.com/pixora/vigil/edge/internal/driver"
 	"github.com/pixora/vigil/edge/internal/engine"
 	"github.com/pixora/vigil/edge/internal/localui"
 	"github.com/pixora/vigil/edge/internal/model"
-	"github.com/pixora/vigil/edge/internal/store"
+	recstore "github.com/pixora/vigil/edge/internal/store"
 	"github.com/pixora/vigil/edge/internal/uplink"
 )
 
-const version = "0.4.0"
-
-type config struct {
-	EdgeID        string                `json:"edgeId"`
-	DataDir       string                `json:"dataDir"`
-	RetentionDays int                   `json:"retentionDays"`
-	DriversDir    string                `json:"driversDir"`
-	HTTPListen    string                `json:"httpListen"`
-	LocalToken    string                `json:"localToken"`
-	Uplink        uplink.Config         `json:"uplink"`
-	Controllers   ctrlgw.Config         `json:"controllers"`
-	Devices       []engine.DeviceConfig `json:"devices"`
-}
+const version = "0.5.0"
 
 func main() {
-	path := flag.String("config", "/etc/vigil/edge.json", "configuration file")
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "install":
+			fs := flag.NewFlagSet("install", flag.ExitOnError)
+			imp := fs.String("import", "", "existing edge.json to take the identity, cloud link, controllers and devices from")
+			quiet := fs.Bool("quiet", false, "do not open the console in the browser when done")
+			fs.Parse(os.Args[2:])
+			if err := install(*imp, !*quiet); err != nil {
+				fmt.Fprintln(os.Stderr, "\nInstallation failed:", err)
+				os.Exit(1)
+			}
+			return
+		case "uninstall":
+			fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
+			purge := fs.Bool("purge", false, "also delete settings and history")
+			fs.Parse(os.Args[2:])
+			if err := uninstall(*purge); err != nil {
+				fmt.Fprintln(os.Stderr, "Uninstall failed:", err)
+				os.Exit(1)
+			}
+			return
+		case "version", "-version", "--version":
+			fmt.Println("vigil-edge", version)
+			return
+		}
+	}
+	path := flag.String("config", "edge.json", "configuration file")
 	genCert := flag.String("gen-cert", "", "write a self-signed TLS certificate for the controller gateway to <dir> and exit")
 	certHost := flag.String("cert-host", "", "IP address or DNS name the controllers use to reach this edge (with -gen-cert)")
 	flag.Parse()
 	if *genCert != "" {
-		if err := generateCert(*genCert, *certHost); err != nil {
+		if _, err := generateCert(*genCert, *certHost); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	uplink.Version = version
+	if err := run(*path); err != nil {
+		log.Fatal(err)
+	}
+}
 
-	b, err := os.ReadFile(*path)
+func run(path string) error {
+	cfg, err := loadConfig(path)
 	if err != nil {
-		log.Fatalf("read config: %v", err)
+		return fmt.Errorf("read config: %w", err)
 	}
-	b = trimBOM(b)
-	var cfg config
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		log.Fatalf("parse config: %v", err)
-	}
-	if cfg.RetentionDays == 0 {
-		cfg.RetentionDays = 30
-	}
-	if cfg.HTTPListen == "" {
-		cfg.HTTPListen = ":8080"
-	}
-	if cfg.Uplink.CursorFile == "" {
-		cfg.Uplink.CursorFile = cfg.DataDir + "/uplink.cursor"
-	}
-	if cfg.Controllers.StateFile == "" {
-		cfg.Controllers.StateFile = cfg.DataDir + "/controllers.json"
-	}
-	cfg.Uplink.EdgeID = cfg.EdgeID
+	logs := newLogSink(cfg.LogFile, os.Stderr)
+	log.SetOutput(logs)
+	log.SetFlags(log.LstdFlags)
+	uplink.Version = version
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	st, err := store.Open(cfg.DataDir+"/records", time.Duration(cfg.RetentionDays)*24*time.Hour)
+	records, err := recstore.Open(filepath.Join(cfg.DataDir, "records"), time.Duration(cfg.RetentionDays)*24*time.Hour)
 	if err != nil {
-		log.Fatalf("store: %v", err)
+		return fmt.Errorf("history store: %w", err)
 	}
-	defer st.Close()
+	defer records.Close()
 
-	drivers, err := driver.LoadDir(cfg.DriversDir)
-	if err != nil {
-		log.Fatalf("drivers: %v", err)
-	}
-	log.Printf("vigil-edge %s (%s): %d drivers loaded", version, cfg.EdgeID, len(drivers))
+	a := &app{ctx: ctx, cfg: &cfgStore{path: path, c: *cfg}, records: records, sink: model.Fanout{records}, logs: logs, started: time.Now().UTC()}
+	a.drivers = loadDrivers(cfg.DriversDir)
+	log.Printf("vigil-edge %s (%s) starting: %d drivers, %d devices", version, cfg.EdgeID, len(a.drivers), len(cfg.Devices))
 
-	sink := model.Fanout{st}
-
-	eng, errs := engine.New(ctx, cfg.Devices, drivers, sink)
+	var errs []error
+	a.eng, errs = engine.New(ctx, cfg.Devices, a.drivers, a.sink)
 	for _, e := range errs {
 		log.Printf("device setup: %v", e)
-		st.Put(model.Record{Kind: "event", Source: "edge", Severity: model.Warning, Code: "device.config", Message: e.Error()})
+		a.sink.Put(model.Record{Kind: "event", Source: "edge", Severity: model.Warning, Code: "device.config", Message: e.Error(), Time: time.Now().UTC()})
 	}
 
-	gw := ctrlgw.New(cfg.Controllers, sink)
+	a.gw = ctrlgw.New(cfg.Controllers, a.sink)
 	if cfg.Controllers.Listen != "" {
-		addr, err := gw.Listen()
+		addr, err := a.gw.Listen()
 		if err != nil {
-			log.Fatalf("controller gateway: %v", err)
-		}
-		log.Printf("controller gateway listening on %s", addr)
-		if pa := gw.PlainAddr(); pa != nil {
-			log.Printf("controller gateway LAN token listener on %s (agents: %v)", pa, cfg.Controllers.PlainAgents)
-		}
-		go gw.Serve()
-		defer gw.Close()
-	}
-
-	up := uplink.New(cfg.Uplink, st)
-	go up.Run(ctx)
-	disc := newDiscoveryRunner(st)
-	go disc.loop(ctx)
-
-	publishDevices := func() {
-		var list []map[string]any
-		for _, d := range eng.Snapshots() {
-			list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor, "host": d.Host, "driver": d.Driver})
-		}
-		if len(list) > 0 {
-			st.Put(model.Record{Kind: "devices", Source: "driver", Data: list})
-		}
-	}
-
-	go up.RunCommands(ctx, func(device, action string, args map[string]any) error {
-		if device == "edge" {
-			switch action {
-			case "discovery.scan":
-				disc.trigger()
-				return nil
-			case "device.add":
-				dc, err := deviceFromArgs(args)
-				if err != nil {
-					return err
-				}
-				drv, ok := drivers[dc.Driver]
-				if !ok {
-					return fmt.Errorf("driver %q is not installed on this edge", dc.Driver)
-				}
-				if err := eng.Add(ctx, dc, drv, sink); err != nil {
-					return err
-				}
-				if err := persistDevice(*path, dc); err != nil {
-					log.Printf("device %s added but not saved to config: %v", dc.ID, err)
-				}
-				publishDevices()
-				return nil
+			log.Printf("controller gateway not started: %v", err)
+		} else {
+			log.Printf("controller gateway listening on %s", addr)
+			if pa := a.gw.PlainAddr(); pa != nil {
+				log.Printf("controller LAN token listener on %s", pa)
 			}
-			return fmt.Errorf("unsupported edge action %q", action)
+			go a.gw.Serve()
+			defer a.gw.Close()
 		}
-		if agent, dev, ok := strings.Cut(device, "/"); ok {
-			return gw.Command(agent, dev, action, args, 10*time.Second)
+	}
+
+	a.disc = newDiscoveryRunner(a.sink, func() scanConfig { return a.cfg.get().Scan })
+	go a.disc.loop(ctx)
+
+	a.cloud = &cloud{parent: ctx, st: records, do: a.dispatch}
+	a.cloud.start(cfg.Uplink)
+	if cfg.Uplink.URL == "" {
+		log.Printf("not paired with a VIGIL cloud: running on-prem (pair from the console)")
+	}
+
+	go every(ctx, 10*time.Minute, a.publishDevices)
+	go every(ctx, time.Minute, a.health)
+	go every(ctx, time.Hour, func() {
+		if err := records.Prune(); err != nil {
+			log.Printf("prune: %v", err)
 		}
-		return eng.Command(device, action, args)
 	})
 
-	// Tell the platform the names, rooms and types of driver devices (on start and every 10 min).
-	go func() {
-		publish := publishDevices
-		publish()
-		t := time.NewTicker(10 * time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				publish()
-			}
-		}
-	}()
-
-	go func() {
-		t := time.NewTicker(time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if err := st.Prune(); err != nil {
-					log.Printf("prune: %v", err)
-				}
-			}
-		}
-	}()
-
-	ui := &localui.Server{Engine: eng, Gateway: gw, Uplink: up, Discovery: disc.latest, Token: cfg.LocalToken, EdgeID: cfg.EdgeID, Version: version}
+	ui := &localui.Server{Backend: a}
 	srv := &http.Server{Addr: cfg.HTTPListen, Handler: ui.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -199,11 +144,30 @@ func main() {
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	log.Printf("local UI on %s", cfg.HTTPListen)
+	log.Printf("console on http://%s", strings.Replace(cfg.HTTPListen, "0.0.0.0", "localhost", 1))
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("http: %v", err)
+		return fmt.Errorf("console port %s: %w", cfg.HTTPListen, err)
+	}
+	return nil
+}
+
+// every runs fn now and then on each tick until ctx ends.
+func every(ctx context.Context, d time.Duration, fn func()) {
+	fn()
+	t := time.NewTicker(d)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn()
+		}
 	}
 }
 
-// trimBOM drops the UTF-8 byte-order mark Windows PowerShell writes.
-func trimBOM(b []byte) []byte { return bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) }
+func randomToken(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
