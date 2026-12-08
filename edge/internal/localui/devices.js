@@ -98,6 +98,7 @@
   ];
 
   function kindOf(d) {
+    if (d && d.type && art[d.type]) return d.type;
     const text = [d.class, d.kind, d.model, d.vendor, d.name, d.driver].filter(Boolean).join(' ').toLowerCase();
     for (const [k, re] of rules) if (re.test(text)) return k;
     return 'unknown';
@@ -119,5 +120,36 @@
   }
   if (document.body) installDefs(); else document.addEventListener('DOMContentLoaded', installDefs);
 
-  window.VigilArt = { deviceArt, kindOf, kinds: Object.keys(art) };
+  // Manufacturer summary for scan results: [{ vendor, count, type, group, monitored }], most devices first.
+  function vendorSummary(list, isMonitored) {
+    const by = {};
+    for (const x of list) {
+      const v = x.vendor || 'Unknown manufacturer';
+      const e = (by[v] ||= { vendor: v, count: 0, types: {}, group: x.group || '', monitored: 0 });
+      e.count++; e.types[kindOf(x)] = (e.types[kindOf(x)] || 0) + 1;
+      if (isMonitored && isMonitored(x)) e.monitored++;
+    }
+    return Object.values(by).map((e) => ({ ...e, type: Object.entries(e.types).sort((a, b) => b[1] - a[1])[0][0] }))
+      .sort((a, b) => (a.vendor === 'Unknown manufacturer') - (b.vendor === 'Unknown manufacturer') || b.count - a.count || a.vendor.localeCompare(b.vendor));
+  }
+  const escH = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Clickable manufacturer cards (data-vendor="<name>"; "" = all).
+  function vendorStrip(list, selected, isMonitored) {
+    const sum = vendorSummary(list, isMonitored);
+    if (!sum.length) return '';
+    const card = (v, label, sub, type, n) => `<button class="vg-mfr${selected === v ? ' on' : ''}" data-vendor="${escH(v)}">${deviceArt(type, 46)}<span><b>${escH(label)}</b><small>${escH(sub)}</small></span><i>${n}</i></button>`;
+    return `<div class="vg-mfrs">${card('', 'All manufacturers', `${sum.length} brands`, 'unknown', list.length)}${sum.map((e) => card(e.vendor, e.vendor, (e.group || '') + (e.monitored ? ` · ${e.monitored} monitored` : ''), e.type, e.count)).join('')}</div>`;
+  }
+  const css = `.vg-mfrs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:6px}
+  .vg-mfr{display:flex;align-items:center;gap:8px;flex:none;min-width:190px;text-align:left;background:linear-gradient(180deg,#121B29,#0E1520);border:1px solid #263349;border-radius:12px;padding:8px 10px;color:#E7EEF8;cursor:pointer;font:inherit}
+  .vg-mfr:hover{border-color:#3A4A66}.vg-mfr.on{border-color:#3B82F6;background:rgba(59,130,246,.16)}
+  .vg-mfr span{flex:1;min-width:0}.vg-mfr b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vg-mfr small{display:block;color:#8496B0;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .vg-mfr i{font-style:normal;font-weight:800;font-size:16px;background:#1A263A;border-radius:8px;padding:2px 8px}
+  .vg-brand{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#7DD3FC;background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.25);border-radius:6px;padding:1px 7px;margin-bottom:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vg-brand.unk{color:#94A3B8;background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.2)}`;
+  function installCss() { if (document.getElementById('vg-css')) return; const st = document.createElement('style'); st.id = 'vg-css'; st.textContent = css; document.head.appendChild(st); }
+  if (document.head) installCss(); else document.addEventListener('DOMContentLoaded', installCss);
+  const brandBadge = (x) => `<span class="vg-brand${x.vendor ? '' : ' unk'}" title="${escH(x.details && x.details.macVendor || '')}">${escH(x.vendor || 'Unknown manufacturer')}</span>`;
+
+  window.VigilArt = { deviceArt, kindOf, kinds: Object.keys(art), vendorSummary, vendorStrip, brandBadge };
 })();

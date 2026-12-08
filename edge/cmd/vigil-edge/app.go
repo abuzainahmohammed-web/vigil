@@ -39,7 +39,7 @@ type app struct {
 func (a *app) publishDevices() {
 	var list []map[string]any
 	for _, d := range a.eng.Snapshots() {
-		list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor, "host": d.Host, "driver": d.Driver})
+		list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor, "host": d.Host, "driver": d.Driver, "type": d.Type, "model": d.Model})
 	}
 	if len(list) > 0 {
 		a.sink.Put(model.Record{Kind: "devices", Source: "driver", Data: list, Time: time.Now().UTC()})
@@ -87,6 +87,9 @@ func (a *app) UpdateDevice(dc engine.DeviceConfig) error {
 	}
 	if dc.Params == nil {
 		dc.Params = old.Params
+	}
+	if dc.Type == "" {
+		dc.Type, dc.Vendor, dc.Model = old.Type, firstNonEmpty(dc.Vendor, old.Vendor), firstNonEmpty(dc.Model, old.Model)
 	}
 	if err := checkDevice(dc); err != nil {
 		return err

@@ -4,7 +4,7 @@ import { applyRules, resolveAlert, type IncomingRecord, type Settings } from './
 
 export interface Batch { edge: string; version?: string; records: IncomingRecord[] }
 
-interface DeviceMeta { id: string; name?: string; room?: string; class?: string; vendor?: string; model?: string; host?: string; port?: string; driver?: string }
+interface DeviceMeta { id: string; name?: string; room?: string; class?: string; vendor?: string; model?: string; host?: string; port?: string; driver?: string; type?: string }
 
 export function ingest(db: DB, s: Settings, edge: { id: string; site_id: string }, batch: Batch): number {
   const t = now();
@@ -91,11 +91,11 @@ function upsertMeta(db: DB, edge: string, source: string, list: DeviceMeta[]): v
     const id = `${edge}:${ref}`;
     const exists = db.prepare('SELECT 1 FROM devices WHERE id = ?').get(id);
     if (exists) {
-      db.prepare('UPDATE devices SET name = ?, room = ?, class = ?, vendor = ?, model = ?, host = COALESCE(?, host), driver = COALESCE(?, driver) WHERE id = ?')
-        .run(d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, id);
+      db.prepare('UPDATE devices SET name = ?, room = ?, class = ?, vendor = ?, model = ?, host = COALESCE(?, host), driver = COALESCE(?, driver), type = COALESCE(?, type) WHERE id = ?')
+        .run(d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, d.type || null, id);
     } else {
-      db.prepare(`INSERT INTO devices(id, edge_id, device_ref, source, name, room, class, vendor, model, host, driver) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id, edge, ref, source, d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null);
+      db.prepare(`INSERT INTO devices(id, edge_id, device_ref, source, name, room, class, vendor, model, host, driver, type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, edge, ref, source, d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, d.type || null);
     }
   }
 }

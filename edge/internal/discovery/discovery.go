@@ -23,7 +23,9 @@ type Found struct {
 	Hostname  string            `json:"hostname,omitempty"`
 	Name      string            `json:"name,omitempty"` // friendly name the device announces
 	Model     string            `json:"model,omitempty"`
-	Kind      string            `json:"kind"` // device class guess (capabilities.json classes)
+	Kind      string            `json:"kind"`            // readable device type, e.g. "Projector"
+	Type      string            `json:"type,omitempty"`  // picture key from device-db.json, e.g. "projector"
+	Group     string            `json:"group,omitempty"` // Displays, Audio, Security, Network…
 	OpenPorts []int             `json:"openPorts,omitempty"`
 	Services  []string          `json:"services,omitempty"` // mdns:_airplay._tcp, ssdp:MediaRenderer, onvif, snmp...
 	Details   map[string]string `json:"details,omitempty"`

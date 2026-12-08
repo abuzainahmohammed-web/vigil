@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { type DB, openDB, now, audit } from './db.ts';
 import { defaultSettings, evaluate, headerStatus, type Settings } from './alerts.ts';
 import { ingest, type Batch } from './ingest.ts';
-import { escalate, defaultSender, vapid, getSetting, setSetting, type Sender, type Step } from './escalation.ts';
-import { type Smtp } from './notify.ts';
+import { escalate, defaultSender, vapid, getSetting, setSetting, mailSettings, type MailSettings, type Sender, type Step } from './escalation.ts';
+import { security, weekOf, hashPassword, checkPassword, passwordProblem, usernameFrom, createInvite, findInvite, issuePin, checkPin, weeklyPins, newSession, sessionPerson, renew, locked, failed, cleared, sha, type Security } from './auth.ts';
+import { type Smtp, type Graph } from './notify.ts';
 
 export interface Options { dbPath: string; adminToken: string; settings?: Partial<Settings>; sender?: Sender; escalateMs?: number }
 
-export interface Actor { id: string; name: string; role: string }
+export interface Actor { id: string; name: string; role: string; username?: string; mustChange?: boolean }
 const MANAGERS = new Set(['admin', 'manager', 'supervisor']);
 
 export const hashToken = (t: string): string => createHash('sha256').update(t).digest('hex');
@@ -26,6 +27,7 @@ const STATIC: Record<string, [string, string]> = {
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
   '/devices.js': ['devices.js', 'text/javascript; charset=utf-8'],
+  '/qr.js': ['qr.js', 'text/javascript; charset=utf-8'],
 };
 const MAX_BODY = 8 * 1024 * 1024;
 
@@ -42,7 +44,10 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
   const pairTries = new Map<string, number[]>();
   vapid(db);
   const timer = setInterval(() => { try { evaluate(db, s); } catch (e) { console.error('evaluate:', e); } }, 30_000);
-  const escTimer = setInterval(() => { escalate(db, sender).catch((e) => console.error('escalate:', e)); }, opts.escalateMs ?? 20_000);
+  const escTimer = setInterval(() => {
+    escalate(db, sender).catch((e) => console.error('escalate:', e));
+    weeklyPins(db, sender).catch((e) => console.error('weekly PINs:', e));
+  }, opts.escalateMs ?? 20_000);
 
   const server = createServer((req, res) => {
     handle(req, res).catch((e: unknown) => {
@@ -124,6 +129,8 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
         const seen = `https://${host}`;
         if (seen !== lastSeenUrl) { lastSeenUrl = seen; setSetting(db, 'seenUrl', seen); }
       }
+      const pub = await authPublic(m, path, req);
+      if (pub !== undefined) return send(res, pub[0], pub[1]);
       const who = auth(req);
       const actor = who.id;
       const manager = () => { if (!MANAGERS.has(who.role)) throw new HttpError(403, 'needs a supervisor, manager or admin'); };
@@ -261,93 +268,268 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
 
   function auth(req: IncomingMessage): Actor {
     const tok = bearer(req);
-    if (!tok) throw new HttpError(401, 'sign-in token required');
+    if (!tok) throw new HttpError(401, 'sign in required');
     const a = Buffer.from(hashToken(tok)), b = Buffer.from(hashToken(opts.adminToken));
     if (timingSafeEqual(a, b)) return { id: 'admin', name: 'Administrator', role: 'admin' };
-    const p = db.prepare('SELECT id, name, role FROM people WHERE token_hash = ? AND active = 1').get(hashToken(tok)) as Actor | undefined;
-    if (!p) throw new HttpError(401, 'unknown or disabled token');
-    return p;
+    const p = sessionPerson(db, tok);
+    if (!p) throw new HttpError(401, 'sign in required');
+    if (p.session_expired) throw new HttpError(401, 'pin_renew'); // the device renews with this week's PIN
+    return { id: p.id, name: p.name, role: p.role, username: p.username ?? undefined, mustChange: p.must_change === 1 };
+  }
+
+  // Sign-in endpoints that work without a session.
+  async function authPublic(m: string, path: string, req: IncomingMessage): Promise<[number, unknown] | undefined> {
+    const ip = String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '');
+    const device = String(req.headers['user-agent'] ?? '').slice(0, 160);
+    if (m === 'GET' && path === '/api/auth/config') return [200, { pinRequired: security(db).pinRequired }];
+    if (m === 'POST' && path === '/api/auth/login') {
+      const b = (await body(req)) as { username?: string; password?: string; pin?: string; kind?: string };
+      const u = String(b.username ?? '').trim().toLowerCase();
+      const keys = [`u:${u}`, `ip:${ip}`];
+      if (locked(keys)) throw new HttpError(429, 'too many attempts: wait 15 minutes');
+      const p = db.prepare('SELECT * FROM people WHERE username = ? AND active = 1').get(u) as never as Parameters<typeof newSession>[1] | undefined;
+      if (!p || !checkPassword(p.pass_hash, String(b.password ?? ''))) { failed(keys); throw new HttpError(401, 'wrong username or password'); }
+      if (security(db).pinRequired) {
+        if (!b.pin) {
+          const has = db.prepare('SELECT 1 FROM weekly_pins WHERE person_id = ? AND week = ?').get(p.id, weekOf(security(db)));
+          if (!has) await issuePin(db, sender, p, 'requested');
+          return [200, { pinNeeded: true }];
+        }
+        if (!checkPin(db, p.id, String(b.pin))) { failed(keys); throw new HttpError(401, 'wrong PIN: use the newest PIN sent to your phone or email'); }
+      }
+      cleared(keys);
+      audit(db, p.id, 'auth.login', { ip, kind: b.kind });
+      return [200, newSession(db, p, String(b.kind ?? 'web'), device)];
+    }
+    if (m === 'POST' && path === '/api/auth/pin') {
+      const b = (await body(req)) as { username?: string };
+      const u = String(b.username ?? '').trim().toLowerCase();
+      const keys = [`pin:${u}`, `pinip:${ip}`];
+      if (locked(keys)) throw new HttpError(429, 'a PIN was sent several times already: wait 15 minutes');
+      failed(keys); // counts requests, not failures
+      const p = db.prepare('SELECT * FROM people WHERE username = ? AND active = 1 AND pass_hash IS NOT NULL').get(u) as never as Parameters<typeof issuePin>[2] | undefined;
+      if (p) await issuePin(db, sender, p, 'requested');
+      return [200, { ok: true, note: 'If the username exists, the PIN was sent to its registered phones and email.' }];
+    }
+    const inv = path.match(/^\/api\/auth\/invite\/([A-Za-z0-9_-]{10,64})$/);
+    if (m === 'GET' && inv) {
+      const i = findInvite(db, inv[1]);
+      if (!i) throw new HttpError(404, 'this invitation is not valid any more: ask for a new one');
+      return [200, { name: i.name, username: i.username }];
+    }
+    if (m === 'POST' && path === '/api/auth/accept') {
+      const b = (await body(req)) as { code?: string; password?: string; kind?: string };
+      const i = findInvite(db, String(b.code ?? ''));
+      if (!i) throw new HttpError(404, 'this invitation is not valid any more: ask for a new one');
+      const problem = passwordProblem(String(b.password ?? ''), i.username);
+      if (problem) throw new HttpError(400, problem);
+      db.prepare('UPDATE people SET pass_hash = ?, must_change = 0 WHERE id = ?').run(hashPassword(String(b.password)), i.person_id);
+      db.prepare('UPDATE invites SET used_at = ? WHERE person_id = ? AND used_at IS NULL').run(now(), i.person_id);
+      const p = db.prepare('SELECT * FROM people WHERE id = ?').get(i.person_id) as never as Parameters<typeof newSession>[1];
+      audit(db, p.id, 'auth.invite_accepted', { ip });
+      // The invite proves who this is: show this week's PIN once, so the person can also sign in
+      // inside the installed app (iPhone keeps Home Screen apps separate from Safari).
+      const issued = security(db).pinRequired ? await issuePin(db, sender, p, 'invite') : null;
+      return [200, { ...newSession(db, p, String(b.kind ?? 'app'), device), pin: issued?.pin }];
+    }
+    if (m === 'POST' && path === '/api/auth/renew') {
+      const b = (await body(req)) as { refresh?: string; pin?: string };
+      const keys = [`renew:${ip}`];
+      if (locked(keys)) throw new HttpError(429, 'too many attempts: wait 15 minutes');
+      const r = renew(db, String(b.refresh ?? ''), String(b.pin ?? ''), device);
+      if (r === 'expired') throw new HttpError(401, 'signed out: sign in again');
+      if (r === 'pin') { failed(keys); throw new HttpError(401, 'wrong PIN'); }
+      return [200, r];
+    }
+    return undefined;
   }
 
   // People, escalation policies, notification settings, push, statistics.
   async function apiExtra(m: string, path: string, url: URL, req: IncomingMessage, who: Actor, manager: () => void): Promise<[number, unknown] | undefined> {
     if (m === 'GET' && path === '/api/me') return [200, who];
+    if (m === 'POST' && path === '/api/auth/password') {
+      if (who.id === 'admin') throw new HttpError(400, 'the administrator token has no password');
+      const b = (await body(req)) as { current?: string; password?: string };
+      const p = db.prepare('SELECT * FROM people WHERE id = ?').get(who.id) as { pass_hash: string; username: string };
+      if (!checkPassword(p.pass_hash, String(b.current ?? ''))) throw new HttpError(400, 'the current password is not right');
+      const problem = passwordProblem(String(b.password ?? ''), p.username);
+      if (problem) throw new HttpError(400, problem);
+      db.prepare('UPDATE people SET pass_hash = ?, must_change = 0 WHERE id = ?').run(hashPassword(String(b.password)), who.id);
+      audit(db, who.id, 'auth.password_changed', {});
+      return [200, { ok: true }];
+    }
+    if (m === 'POST' && path === '/api/auth/logout') {
+      const tok = bearer(req);
+      if (tok) db.prepare('DELETE FROM sessions WHERE id_hash = ?').run(sha(tok));
+      return [200, { ok: true }];
+    }
+    if (who.mustChange) throw new HttpError(403, 'must_change_password');
     if (m === 'GET' && path === '/api/people') {
-      const rows = db.prepare(`SELECT p.id, p.name, p.role, p.department, p.email, p.phone, p.active, p.created_at,
-        (SELECT COUNT(*) FROM push_subs s WHERE s.person_id = p.id) AS phones FROM people p ORDER BY p.name`).all();
+      const week = weekOf(security(db));
+      const rows = db.prepare(`SELECT p.id, p.name, p.username, p.role, p.department, p.email, p.phone, p.active, p.created_at, p.last_login, p.must_change,
+        (p.pass_hash IS NOT NULL) AS has_password,
+        (SELECT COUNT(*) FROM push_subs s WHERE s.person_id = p.id) AS phones,
+        (SELECT COUNT(*) FROM sessions x WHERE x.person_id = p.id AND x.refresh_until > ?) AS sessions,
+        (SELECT w.sent_at FROM weekly_pins w WHERE w.person_id = p.id AND w.week = ?) AS pin_sent,
+        (SELECT w.sent_to FROM weekly_pins w WHERE w.person_id = p.id AND w.week = ?) AS pin_to,
+        (SELECT i.expires_at FROM invites i WHERE i.person_id = p.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_until
+        FROM people p ORDER BY p.name`).all(now(), week, week, now());
       return [200, rows];
     }
     if (m === 'POST' && path === '/api/people') {
       manager();
-      const b = (await body(req)) as { id?: string; name?: string; role?: string; department?: string; email?: string; phone?: string };
+      const b = (await body(req)) as { name?: string; username?: string; role?: string; department?: string; email?: string; phone?: string; password?: string };
       if (!b.name) throw new HttpError(400, 'name is required');
-      const id = (b.id || b.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      if (db.prepare('SELECT 1 FROM people WHERE id = ?').get(id)) throw new HttpError(409, `${id} already exists`);
-      const token = newToken();
-      db.prepare('INSERT INTO people(id, name, role, department, email, phone, token_hash, created_at) VALUES (?,?,?,?,?,?,?,?)')
-        .run(id, b.name, b.role ?? 'technician', b.department ?? null, b.email ?? null, b.phone ?? null, hashToken(token), now());
-      audit(db, who.id, 'person.create', { id, name: b.name, role: b.role });
-      return [201, { id, token, note: 'Shown once. Open the technician app link on the phone to sign in.' }];
+      const role = b.role ?? 'technician';
+      if (!['technician', 'supervisor', 'manager', 'noc', 'admin'].includes(role)) throw new HttpError(400, 'unknown role');
+      let username = String(b.username || usernameFrom(b.name)).trim().toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{1,31}$/.test(username)) throw new HttpError(400, 'username: 2–32 letters, digits, dot, dash or underscore');
+      if (db.prepare('SELECT 1 FROM people WHERE username = ?').get(username)) {
+        if (b.username) throw new HttpError(409, `username ${username} is taken`);
+        let n = 2; while (db.prepare('SELECT 1 FROM people WHERE username = ?').get(`${username}${n}`)) n++;
+        username = `${username}${n}`;
+      }
+      let id = username.replace(/[^a-z0-9]+/g, '-');
+      if (db.prepare('SELECT 1 FROM people WHERE id = ?').get(id)) id = `${id}-${randomBytes(2).toString('hex')}`;
+      let passHash: string | null = null;
+      if (b.password) {
+        if (!b.email && security(db).pinRequired) throw new HttpError(400, 'a person with a set password needs an email address for the weekly PIN: add one, or use an invite (QR code) instead');
+        const problem = passwordProblem(b.password, username);
+        if (problem) throw new HttpError(400, problem);
+        passHash = hashPassword(b.password);
+      }
+      db.prepare('INSERT INTO people(id, name, username, role, department, email, phone, pass_hash, must_change, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(id, b.name, username, role, b.department || null, b.email || null, b.phone || null, passHash, passHash ? 1 : 0, now());
+      audit(db, who.id, 'person.create', { id, username, name: b.name, role });
+      const out: Record<string, unknown> = { id, username };
+      if (!passHash) out.invite = createInvite(db, id, who.id);
+      return [201, out];
     }
-    const pp = path.match(/^\/api\/people\/([a-z0-9-]+)(\/token)?$/);
+    const pp = path.match(/^\/api\/people\/([a-z0-9-]+)(?:\/(invite|password|signout|pin|invite-email))?$/);
     if (pp && (m === 'PUT' || m === 'DELETE' || m === 'POST')) {
       manager();
-      if (m === 'DELETE') { db.prepare('DELETE FROM people WHERE id = ?').run(pp[1]); audit(db, who.id, 'person.delete', { id: pp[1] }); return [200, { ok: true }]; }
-      if (m === 'POST' && pp[2]) {
-        const token = newToken();
-        db.prepare('UPDATE people SET token_hash = ? WHERE id = ?').run(hashToken(token), pp[1]);
-        db.prepare('DELETE FROM push_subs WHERE person_id = ?').run(pp[1]);
-        audit(db, who.id, 'person.token', { id: pp[1] });
-        return [200, { id: pp[1], token }];
+      const id = pp[1];
+      const person = db.prepare('SELECT * FROM people WHERE id = ?').get(id) as { id: string; name: string; username: string; email: string | null; active: number; pass_hash: string | null; must_change: number; role: string } | undefined;
+      if (!person) throw new HttpError(404, 'no such person');
+      if (m === 'DELETE') { db.prepare('DELETE FROM people WHERE id = ?').run(id); audit(db, who.id, 'person.delete', { id }); return [200, { ok: true }]; }
+      if (m === 'POST' && pp[2] === 'invite') {
+        const inv = createInvite(db, id, who.id);
+        audit(db, who.id, 'person.invite', { id });
+        return [200, inv];
+      }
+      if (m === 'POST' && pp[2] === 'invite-email') {
+        const b = (await body(req)) as { link?: string };
+        if (!person.email) throw new HttpError(400, `${person.name} has no email address`);
+        if (!String(b.link ?? '').includes('#invite=')) throw new HttpError(400, 'invite link missing');
+        await sender.mail(person.email, 'You are invited to VIGIL',
+          `Hello ${person.name},\n\nOpen this link on your phone to set your VIGIL password (username ${person.username}). It works once and expires in 72 hours:\n${b.link}\n`,
+          `<div style="font-family:Segoe UI,Arial,sans-serif"><p>Hello ${escHtml(person.name)},</p><p>You have been added to VIGIL. Your username is <b>${escHtml(person.username)}</b>.</p>
+           <p><a href="${escHtml(String(b.link))}" style="background:#1D4ED8;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Set my password</a></p>
+           <p style="color:#64748B;font-size:12px">Open it on your phone to install the VIGIL app. The link works once and expires in 72 hours.</p></div>`);
+        audit(db, who.id, 'person.invite_email', { id });
+        return [200, { ok: true }];
+      }
+      if (m === 'POST' && pp[2] === 'password') {
+        const b = (await body(req)) as { password?: string };
+        const problem = passwordProblem(String(b.password ?? ''), person.username);
+        if (problem) throw new HttpError(400, problem);
+        db.prepare('UPDATE people SET pass_hash = ?, must_change = 1 WHERE id = ?').run(hashPassword(String(b.password)), id);
+        db.prepare('DELETE FROM sessions WHERE person_id = ?').run(id);
+        audit(db, who.id, 'person.password_set', { id });
+        return [200, { ok: true }];
+      }
+      if (m === 'POST' && pp[2] === 'signout') {
+        db.prepare('DELETE FROM sessions WHERE person_id = ?').run(id);
+        db.prepare('DELETE FROM push_subs WHERE person_id = ?').run(id);
+        audit(db, who.id, 'person.signout_all', { id });
+        return [200, { ok: true }];
+      }
+      if (m === 'POST' && pp[2] === 'pin') {
+        if (!person.pass_hash) throw new HttpError(400, `${person.name} has not set a password yet`);
+        const { to } = await issuePin(db, sender, person, 'requested');
+        return [200, { sentTo: to }];
       }
       const b = (await body(req)) as Record<string, unknown>;
       for (const k of ['name', 'role', 'department', 'email', 'phone', 'active']) {
-        if (k in b) db.prepare(`UPDATE people SET ${k} = ? WHERE id = ?`).run(k === 'active' ? (b[k] ? 1 : 0) : (b[k] as string | null), pp[1]);
+        if (k in b) db.prepare(`UPDATE people SET ${k} = ? WHERE id = ?`).run(k === 'active' ? (b[k] ? 1 : 0) : (b[k] as string | null), id);
       }
-      audit(db, who.id, 'person.update', { id: pp[1], ...b });
+      if (b.active === false) db.prepare('DELETE FROM sessions WHERE person_id = ?').run(id);
+      audit(db, who.id, 'person.update', { id, ...b });
       return [200, { ok: true }];
+    }
+    if (m === 'GET' && path === '/api/rooms') {
+      return [200, (db.prepare(`SELECT COALESCE(NULLIF(room, ''), 'Unassigned') room, COUNT(*) n FROM devices GROUP BY 1 ORDER BY 1`).all())];
+    }
+    if (m === 'GET' && path === '/api/settings/security') return [200, security(db)];
+    if (m === 'PUT' && path === '/api/settings/security') {
+      if (who.role !== 'admin' && who.role !== 'manager') throw new HttpError(403, 'needs a manager or admin');
+      const b = (await body(req)) as Partial<Security>;
+      const cur = security(db);
+      const n: Security = { ...cur };
+      if (typeof b.pinRequired === 'boolean') n.pinRequired = b.pinRequired;
+      if (b.pinDay !== undefined) n.pinDay = Math.min(6, Math.max(0, Math.floor(Number(b.pinDay))));
+      if (b.pinHour !== undefined) n.pinHour = Math.min(23, Math.max(0, Math.floor(Number(b.pinHour))));
+      if (b.tzOffsetMin !== undefined) n.tzOffsetMin = Math.min(840, Math.max(-720, Math.floor(Number(b.tzOffsetMin))));
+      setSetting(db, 'security', n);
+      audit(db, who.id, 'settings.security', n);
+      return [200, n];
     }
     if (m === 'GET' && path === '/api/policies') {
       const rows = db.prepare('SELECT * FROM policies ORDER BY id').all() as Record<string, unknown>[];
-      return [200, rows.map((r) => ({ ...r, steps: JSON.parse(String(r.steps)), enabled: r.enabled === 1, notify_resolved: r.notify_resolved === 1 }))];
+      return [200, rows.map((r) => ({ ...r, steps: JSON.parse(String(r.steps)), rooms: JSON.parse(String(r.rooms || '[]')), enabled: r.enabled === 1, notify_resolved: r.notify_resolved === 1 }))];
     }
     const pol = path.match(/^\/api\/policies(?:\/(\d+))?$/);
     if (pol && (m === 'POST' || m === 'PUT' || m === 'DELETE')) {
       manager();
       if (m === 'DELETE' && pol[1]) { db.prepare('DELETE FROM policies WHERE id = ?').run(Number(pol[1])); audit(db, who.id, 'policy.delete', { id: pol[1] }); return [200, { ok: true }]; }
-      const b = (await body(req)) as { name?: string; severity?: string; site_id?: string | null; steps?: Step[]; notify_resolved?: boolean; enabled?: boolean };
+      const b = (await body(req)) as { name?: string; severity?: string; site_id?: string | null; rooms?: string[]; steps?: Step[]; notify_resolved?: boolean; enabled?: boolean };
       if (!b.name || !Array.isArray(b.steps) || !b.steps.length) throw new HttpError(400, 'name and at least one level are required');
       if (!['critical', 'warning', 'any'].includes(b.severity ?? 'critical')) throw new HttpError(400, 'severity must be critical, warning or any');
       const steps = b.steps.map((st) => ({ afterMin: Math.max(0, Number(st.afterMin) || 0), people: (st.people ?? []).map(String),
         channels: (st.channels ?? []).filter((c) => c === 'push' || c === 'email') }));
       steps.sort((x, y) => x.afterMin - y.afterMin);
-      const vals = [b.name, b.severity ?? 'critical', b.site_id || null, JSON.stringify(steps), b.notify_resolved === false ? 0 : 1, b.enabled === false ? 0 : 1];
+      const rooms = Array.isArray(b.rooms) ? [...new Set(b.rooms.map(String).filter(Boolean))].slice(0, 200) : [];
+      const vals = [b.name, b.severity ?? 'critical', b.site_id || null, JSON.stringify(rooms), JSON.stringify(steps), b.notify_resolved === false ? 0 : 1, b.enabled === false ? 0 : 1];
       if (pol[1]) {
-        db.prepare('UPDATE policies SET name=?, severity=?, site_id=?, steps=?, notify_resolved=?, enabled=? WHERE id=?').run(...vals, Number(pol[1]));
+        db.prepare('UPDATE policies SET name=?, severity=?, site_id=?, rooms=?, steps=?, notify_resolved=?, enabled=? WHERE id=?').run(...vals, Number(pol[1]));
         audit(db, who.id, 'policy.update', { id: pol[1], ...b });
         return [200, { id: Number(pol[1]) }];
       }
-      const r = db.prepare('INSERT INTO policies(name, severity, site_id, steps, notify_resolved, enabled, created_at) VALUES (?,?,?,?,?,?,?)').run(...vals, now());
+      const r = db.prepare('INSERT INTO policies(name, severity, site_id, rooms, steps, notify_resolved, enabled, created_at) VALUES (?,?,?,?,?,?,?,?)').run(...vals, now());
       audit(db, who.id, 'policy.create', b);
       return [201, { id: Number(r.lastInsertRowid) }];
     }
     if (m === 'GET' && path === '/api/settings/notifications') {
-      const smtp = getSetting<Smtp>(db, 'smtp');
-      return [200, { smtp: smtp ? { ...smtp, pass: smtp.pass ? '••••••' : '' } : null, publicUrl: getSetting<string>(db, 'publicUrl') ?? '', seenUrl: getSetting<string>(db, 'seenUrl') ?? '', vapidPublicKey: vapid(db).publicKey }];
+      const ms = mailSettings(db);
+      const mask = (v?: string) => (v ? '••••••' : '');
+      return [200, { mail: { ...ms, smtp: ms.smtp ? { ...ms.smtp, pass: mask(ms.smtp.pass) } : undefined, graph: ms.graph ? { ...ms.graph, clientSecret: mask(ms.graph.clientSecret) } : undefined },
+        publicUrl: getSetting<string>(db, 'publicUrl') ?? '', seenUrl: getSetting<string>(db, 'seenUrl') ?? '', vapidPublicKey: vapid(db).publicKey }];
     }
     if (m === 'PUT' && path === '/api/settings/notifications') {
       manager();
-      const b = (await body(req)) as { smtp?: Partial<Smtp>; publicUrl?: string };
-      if (b.smtp) {
-        const old = getSetting<Smtp>(db, 'smtp');
-        const n = { ...old, ...b.smtp } as Smtp;
-        if (b.smtp.pass === '••••••' || b.smtp.pass === undefined) n.pass = old?.pass ?? '';
-        n.port = Number(n.port) || 587;
-        n.secure = n.port === 465 ? true : !!n.secure;
-        setSetting(db, 'smtp', n);
+      const b = (await body(req)) as { mail?: Partial<MailSettings>; publicUrl?: string };
+      if (b.mail) {
+        const old = mailSettings(db);
+        const provider = (['m365', 'gmail', 'smtp'] as const).find((x) => x === b.mail!.provider) ?? old.provider;
+        const n: MailSettings = { provider, method: provider === 'm365' ? (b.mail.method === 'smtp' ? 'smtp' : 'graph') : 'smtp' };
+        if (n.method === 'smtp') {
+          const sm = { ...old.smtp, ...b.mail.smtp } as Smtp;
+          if (!b.mail.smtp?.pass || b.mail.smtp.pass === '••••••') sm.pass = old.smtp?.pass ?? '';
+          if (provider === 'gmail') Object.assign(sm, { host: 'smtp.gmail.com', port: 587, secure: false });
+          if (provider === 'm365') Object.assign(sm, { host: 'smtp.office365.com', port: 587, secure: false });
+          sm.port = Number(sm.port) || 587;
+          sm.secure = sm.port === 465 ? true : !!sm.secure;
+          if (!sm.from || (provider !== 'smtp' && !b.mail.smtp?.from)) sm.from = sm.user;
+          n.smtp = sm;
+        } else {
+          const g = { ...old.graph, ...b.mail.graph } as Graph;
+          if (!b.mail.graph?.clientSecret || b.mail.graph.clientSecret === '••••••') g.clientSecret = old.graph?.clientSecret ?? '';
+          n.graph = g;
+        }
+        setSetting(db, 'mail', n);
       }
       if (typeof b.publicUrl === 'string') setSetting(db, 'publicUrl', b.publicUrl.replace(/\/+$/, ''));
-      audit(db, who.id, 'settings.notifications', { smtpHost: b.smtp?.host, publicUrl: b.publicUrl });
+      audit(db, who.id, 'settings.notifications', { provider: b.mail?.provider, publicUrl: b.publicUrl });
       return [200, { ok: true }];
     }
     if (m === 'POST' && path === '/api/settings/test') {
@@ -436,6 +618,8 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
 
   return { server, db, stop: () => { clearInterval(timer); clearInterval(escTimer); server.close(); db.close(); } };
 }
+
+const escHtml = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 function bearer(req: IncomingMessage): string | undefined {
   const h = req.headers.authorization;

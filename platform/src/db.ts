@@ -152,6 +152,33 @@ CREATE TABLE IF NOT EXISTS edge_pairings (
   used_at TEXT,
   edge_id TEXT
 );
+CREATE TABLE IF NOT EXISTS invites (
+  code_hash TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  created_by TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY,                     -- hash of the bearer token
+  refresh_hash TEXT NOT NULL,                   -- hash of the refresh secret kept on the device
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                           -- app | web
+  device TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,                     -- end of the PIN week (+ grace)
+  refresh_until TEXT NOT NULL,                  -- renew with this week's PIN until then
+  last_seen TEXT
+);
+CREATE INDEX IF NOT EXISTS sessions_person ON sessions(person_id);
+CREATE TABLE IF NOT EXISTS weekly_pins (
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  week INTEGER NOT NULL,
+  pin_hash TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  sent_to TEXT,
+  PRIMARY KEY (person_id, week)
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
@@ -165,7 +192,15 @@ export function openDB(path: string): DB {
   const dcols = (db.prepare('PRAGMA table_info(devices)').all() as { name: string }[]).map((c) => c.name);
   if (!dcols.includes('host')) db.exec('ALTER TABLE devices ADD COLUMN host TEXT');
   if (!dcols.includes('driver')) db.exec('ALTER TABLE devices ADD COLUMN driver TEXT');
+  if (!dcols.includes('type')) db.exec('ALTER TABLE devices ADD COLUMN type TEXT');
   const ecols = (db.prepare('PRAGMA table_info(edges)').all() as { name: string }[]).map((c) => c.name);
+  const pcols = (db.prepare('PRAGMA table_info(people)').all() as { name: string }[]).map((c) => c.name);
+  if (!pcols.includes('username')) { db.exec('ALTER TABLE people ADD COLUMN username TEXT'); db.exec('CREATE UNIQUE INDEX IF NOT EXISTS people_username ON people(username)'); }
+  if (!pcols.includes('pass_hash')) db.exec('ALTER TABLE people ADD COLUMN pass_hash TEXT');
+  if (!pcols.includes('must_change')) db.exec('ALTER TABLE people ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0');
+  if (!pcols.includes('last_login')) db.exec('ALTER TABLE people ADD COLUMN last_login TEXT');
+  const polcols = (db.prepare('PRAGMA table_info(policies)').all() as { name: string }[]).map((c) => c.name);
+  if (!polcols.includes('rooms')) db.exec(`ALTER TABLE policies ADD COLUMN rooms TEXT NOT NULL DEFAULT '[]'`);
   if (!ecols.includes('info')) db.exec(`ALTER TABLE edges ADD COLUMN info TEXT NOT NULL DEFAULT '{}'`);
   return db;
 }

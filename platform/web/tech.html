@@ -76,9 +76,17 @@
 <div id="login" class="login" hidden>
   <img src="/icon.svg" alt="">
   <h2>VIGIL Technician</h2>
-  <p class="muted">Open the sign-in link your supervisor sent you, or paste your personal token.</p>
-  <form id="loginForm"><input id="tok" placeholder="Personal token" autocomplete="off"><p></p><button class="primary" style="width:100%">Sign in</button></form>
-  <p id="loginErr" style="color:#FCA5A5"></p>
+  <p class="muted" id="lgText">Sign in with the username and password from your supervisor.</p>
+  <form id="loginForm" autocomplete="on">
+    <div id="fUser"><input id="lgName" placeholder="Username" autocomplete="username" autocapitalize="none" style="margin-bottom:8px"></div>
+    <div id="fPass"><input id="lgPass" type="password" placeholder="Password" autocomplete="current-password" style="margin-bottom:8px"></div>
+    <div id="fNew" hidden><input id="lgNew1" type="password" placeholder="New password (10+ characters, with a number)" autocomplete="new-password" style="margin-bottom:8px"><input id="lgNew2" type="password" placeholder="Repeat it" autocomplete="new-password" style="margin-bottom:8px"></div>
+    <div id="fPin" hidden><input id="lgPin" inputmode="numeric" maxlength="6" placeholder="6-digit PIN" autocomplete="one-time-code" style="margin-bottom:8px;letter-spacing:8px;text-align:center;font-size:20px;font-weight:700"></div>
+    <button class="primary" style="width:100%" id="lgBtn">Sign in</button>
+  </form>
+  <p id="loginErr" style="color:#FCA5A5;min-height:18px"></p>
+  <button class="ghost" id="lgSendPin" hidden style="background:none;color:var(--mute)">Send me this week's PIN</button>
+  <div class="tile" id="pinShow" hidden style="text-align:left;margin-top:18px"></div>
 </div>
 
 <div id="app" hidden>
@@ -124,17 +132,19 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let token = '';
-try { token = localStorage.getItem('vigilTech') || ''; } catch {}
-const m = location.hash.match(/[#&]t=([^&]+)/);
-if (m) { token = decodeURIComponent(m[1]); try { localStorage.setItem('vigilTech', token); } catch {} history.replaceState(null, '', '/tech'); }
+const ls = { get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
+let token = ls.get('vigilTech'), refreshSecret = ls.get('vigilTechRefresh');
+const hashInvite = (location.hash.match(/invite=([A-Za-z0-9_-]+)/) || [])[1];
+const hashPin = (location.hash.match(/pin=(\d{6})/) || [])[1];
+if (hashInvite || hashPin) history.replaceState(null, '', '/tech');
 
 let me = null, devices = [], alerts = [], filter = 'mine', view = 'alerts', focusAlert = null;
 
 async function api(path, method = 'GET', body) {
   const r = await fetch(path, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) { signOut(); throw new Error('Signed out'); }
+  if (r.status === 401 && !path.startsWith('/api/auth/')) { gate(j.error === 'pin_renew' && refreshSecret ? 'renew' : 'login'); throw new Error('Signed out'); }
+  if (r.status === 403 && j.error === 'must_change_password') { gate('change'); throw new Error('Signed out'); }
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
@@ -262,20 +272,91 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
 });
 
 // ---------- sign in ----------
-function signOut() { token = ''; try { localStorage.removeItem('vigilTech'); } catch {} navigator.serviceWorker?.controller?.postMessage({ type: 'token', token: '' }); $('app').hidden = true; $('login').hidden = false; }
+let mode = 'login', inviteCode = '', inviteUser = '';
+function gate(m) {
+  mode = m; $('app').hidden = true; $('login').hidden = false; $('loginErr').textContent = '';
+  $('fUser').hidden = !['login', 'pin'].includes(m); $('fPass').hidden = !['login', 'pin', 'change'].includes(m);
+  $('fNew').hidden = !['change', 'invite'].includes(m); $('fPin').hidden = !['pin', 'renew'].includes(m);
+  $('lgSendPin').hidden = !['pin', 'renew'].includes(m);
+  $('lgPass').placeholder = m === 'change' ? 'Current (temporary) password' : 'Password';
+  $('lgText').innerHTML = { login: 'Sign in with your username and password.', pin: 'Enter this week\'s PIN. It was sent to your registered phone and email.',
+    renew: 'A new week started. Enter the new PIN (sent to this phone and your email) to stay signed in.', change: 'Choose your own password.',
+    invite: `Welcome <b>${esc(inviteUser)}</b>. Choose your password (10+ characters with a number).` }[m];
+  $('lgBtn').textContent = { invite: 'Set password', change: 'Save password', renew: 'Continue' }[m] || 'Sign in';
+}
+function setSession(r) {
+  token = r.token; refreshSecret = r.refresh || ''; ls.set('vigilTech', token); ls.set('vigilTechRefresh', refreshSecret);
+  if (r.person && r.person.username) ls.set('vigilTechUser', r.person.username);
+  navigator.serviceWorker?.controller?.postMessage({ type: 'token', token });
+}
+function signOut() {
+  api('/api/auth/logout', 'POST').catch(() => {});
+  token = refreshSecret = ''; ls.set('vigilTech', ''); ls.set('vigilTechRefresh', '');
+  navigator.serviceWorker?.controller?.postMessage({ type: 'token', token: '' }); gate('login');
+}
 $('logout').addEventListener('click', signOut);
-$('loginForm').addEventListener('submit', (e) => { e.preventDefault(); token = $('tok').value.trim(); try { localStorage.setItem('vigilTech', token); } catch {} start(); });
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('loginErr').textContent = ''; $('lgBtn').disabled = true;
+  try {
+    if (mode === 'invite') {
+      if ($('lgNew1').value !== $('lgNew2').value) throw new Error('The two passwords are different');
+      const r = await api('/api/auth/accept', 'POST', { code: inviteCode, password: $('lgNew1').value, kind: 'app' });
+      setSession(r); $('lgNew1').value = $('lgNew2').value = '';
+      if (r.pin) {
+        $('pinShow').hidden = false;
+        $('pinShow').innerHTML = `<h2>Your password is set</h2><p class="muted">Your PIN for this week is</p><div style="font:800 34px/1.2 ui-monospace,Consolas,monospace;letter-spacing:8px;color:#7DD3FC">${r.pin}</div>
+          <p class="muted">On iPhone, add VIGIL to the Home Screen now (Share → Add to Home Screen) and open it from there: sign in with <b>${esc(r.person.username)}</b>, your password and this PIN, then tap <b>Enable notifications</b>. On Android you can continue here.</p>
+          <button class="primary" style="width:100%" id="goApp">Continue</button>`;
+        $('goApp').onclick = () => { $('pinShow').hidden = true; start(true); };
+        $('loginForm').hidden = true; $('lgText').textContent = '';
+        return;
+      }
+      return start(true);
+    }
+    if (mode === 'renew') { setSession(await api('/api/auth/renew', 'POST', { refresh: refreshSecret, pin: $('lgPin').value.trim() })); $('lgPin').value = ''; return start(); }
+    if (mode === 'change') {
+      if ($('lgNew1').value !== $('lgNew2').value) throw new Error('The two passwords are different');
+      await api('/api/auth/password', 'POST', { current: $('lgPass').value, password: $('lgNew1').value }); $('lgPass').value = $('lgNew1').value = $('lgNew2').value = ''; return start();
+    }
+    const r = await api('/api/auth/login', 'POST', { username: $('lgName').value.trim(), password: $('lgPass').value, pin: mode === 'pin' ? $('lgPin').value.trim() : undefined, kind: 'app' });
+    if (r.pinNeeded) return gate('pin');
+    setSession(r); $('lgPin').value = '';
+    if (r.person && r.person.mustChange) return gate('change');
+    $('lgPass').value = ''; start();
+  } catch (err) {
+    if (err.message === 'signed out: sign in again') { gate('login'); $('loginErr').textContent = 'Please sign in again.'; }
+    else $('loginErr').textContent = err.message;
+  } finally { $('lgBtn').disabled = false; }
+});
+$('lgSendPin').onclick = async () => {
+  const u = $('lgName').value.trim() || ls.get('vigilTechUser');
+  if (!u) return ($('loginErr').textContent = 'Enter your username first');
+  try { await api('/api/auth/pin', 'POST', { username: u }); toast('A new PIN was sent to your phone and email'); } catch (err) { $('loginErr').textContent = err.message; }
+};
 
-async function start() {
-  if (!token) { $('login').hidden = false; return; }
-  try { me = await api('/api/me'); } catch (e) { $('loginErr').textContent = 'That token was not accepted.'; return; }
-  $('login').hidden = true; $('app').hidden = false;
+async function start(afterInvite) {
+  if (!token) return gate('login');
+  try { me = await api('/api/me'); } catch (e) { return; }
+  if (me.mustChange) return gate('change');
+  $('login').hidden = true; $('loginForm').hidden = false; $('app').hidden = false;
+  if (afterInvite) document.querySelector('nav [data-v=me]').click();
   $('meName').textContent = me.name; $('meRole').textContent = me.role[0].toUpperCase() + me.role.slice(1);
   const am = location.hash.match(/alert-(\d+)/); if (am) focusAlert = Number(am[1]);
   await refresh();
   pushState().catch(() => {});
 }
-start();
+(async () => {
+  if (hashInvite) {
+    try { const i = await api('/api/auth/invite/' + hashInvite); inviteCode = hashInvite; inviteUser = i.username; return gate('invite'); }
+    catch (e) { gate('login'); $('loginErr').textContent = e.message; return; }
+  }
+  if (hashPin && refreshSecret) {
+    // Tapped the weekly PIN notification: renew this phone if its week ended.
+    try { await api('/api/me'); } catch { try { setSession(await api('/api/auth/renew', 'POST', { refresh: refreshSecret, pin: hashPin })); toast('Signed in for another week'); } catch {} }
+  }
+  if (hashPin && !token) { gate('login'); $('lgPin').value = hashPin; }
+  start();
+})();
 setInterval(() => { if (token && !$('app').hidden && document.visibilityState === 'visible') refresh(); }, 10000);
 </script>
 </body>

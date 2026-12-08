@@ -154,3 +154,37 @@ export async function sendMail(cfg: Smtp, to: string, subject: string, text: str
     sock.end();
   }
 }
+
+// ---------- Email through Microsoft 365 (Microsoft Graph, app-only OAuth) ----------
+// Works after Microsoft turns off password sign-in for SMTP. Needs an Entra ID app registration
+// with the application permission Mail.Send (admin consent); the sender is a real mailbox.
+export interface Graph { tenant: string; clientId: string; clientSecret: string; from: string }
+
+let graphToken: { key: string; token: string; until: number } | null = null;
+
+async function graphAccessToken(g: Graph): Promise<string> {
+  const key = `${g.tenant}|${g.clientId}`;
+  if (graphToken && graphToken.key === key && graphToken.until > Date.now() + 60_000) return graphToken.token;
+  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(g.tenant)}/oauth2/v2.0/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: g.clientId, client_secret: g.clientSecret, scope: 'https://graph.microsoft.com/.default', grant_type: 'client_credentials' }),
+  });
+  const j = await r.json().catch(() => ({})) as { access_token?: string; expires_in?: number; error_description?: string };
+  if (!r.ok || !j.access_token) throw new Error(`Microsoft sign-in failed: ${(j.error_description ?? r.statusText).split('\r\n')[0]}`);
+  graphToken = { key, token: j.access_token, until: Date.now() + (j.expires_in ?? 3600) * 1000 };
+  return j.access_token;
+}
+
+export async function sendGraphMail(g: Graph, to: string, subject: string, text: string, html?: string): Promise<void> {
+  const token = await graphAccessToken(g);
+  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(g.from)}/sendMail`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: { subject, body: { contentType: html ? 'HTML' : 'Text', content: html ?? text }, toRecipients: [{ emailAddress: { address: to } }] }, saveToSentItems: false }),
+  });
+  if (r.status !== 202) {
+    const j = await r.json().catch(() => ({})) as { error?: { message?: string } };
+    throw new Error(`Microsoft 365 refused the email: ${j.error?.message ?? r.status}`);
+  }
+}

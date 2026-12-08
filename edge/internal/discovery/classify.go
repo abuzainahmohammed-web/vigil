@@ -1,44 +1,144 @@
 package discovery
 
-import "strings"
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	_ "embed"
+	"encoding/json"
+	"regexp"
+	"strings"
+	"sync"
+)
 
-// ouiVendors maps the first three bytes of a MAC address to its registered owner.
-// Only entries checked against the IEEE registry for common AV, security and IT brands.
-var ouiVendors = map[string]string{
-	"00:10:7F": "Crestron", "C4:42:68": "Crestron", "00:05:A6": "Extron", "00:60:74": "QSC (Q-SYS)", "00:90:5E": "Biamp",
-	"00:0E:DD": "Shure", "00:40:8C": "Axis", "AC:CC:8E": "Axis", "B8:A4:4F": "Axis",
-	"BC:AD:28": "Hikvision", "C0:56:E3": "Hikvision", "44:19:B6": "Hikvision",
-	"3C:EF:8C": "Dahua", "90:02:A9": "Dahua", "E0:50:8B": "Dahua",
-	"00:0E:58": "Sonos", "B8:E9:37": "Sonos", "B8:27:EB": "Raspberry Pi", "DC:A6:32": "Raspberry Pi",
-	"24:A4:3C": "Ubiquiti", "FC:EC:DA": "Ubiquiti", "78:8A:20": "Ubiquiti",
+// Manufacturer names for every MAC address block registered with the IEEE (MA-L, MA-M, MA-S),
+// built from the IEEE public registry via the oui-data project (see OUI-NOTICE.txt).
+//
+//go:embed oui.txt.gz
+var ouiGz []byte
+
+// The initial device database (contracts/device-db.json): brands, their usual device type,
+// and rules that refine the type from ports, services and names.
+//
+//go:embed device-db.json
+var deviceDBJSON []byte
+
+type brandEntry struct {
+	Brand string `json:"brand"`
+	Match string `json:"match"`
+	Type  string `json:"type"`
+	Group string `json:"group"`
+	re    *regexp.Regexp
 }
 
-// classify sets Vendor, Kind and a suggested driver from everything that was learned.
+type typeRule struct {
+	Type     string `json:"type"`
+	Ports    []int  `json:"ports"`
+	Services string `json:"services"`
+	Text     string `json:"text"`
+	NotText  string `json:"notText"`
+	Brand    string `json:"brand"`
+	NotBrand string `json:"notBrand"`
+	NoPorts  bool   `json:"noPorts"`
+
+	svc, text, notText *regexp.Regexp
+}
+
+type deviceDB struct {
+	Types  map[string]string `json:"types"`
+	Brands []*brandEntry     `json:"brands"`
+	Rules  []*typeRule       `json:"rules"`
+	oui    map[string]string
+}
+
+var (
+	dbOnce sync.Once
+	db     *deviceDB
+)
+
+func loadDB() *deviceDB {
+	dbOnce.Do(func() {
+		d := &deviceDB{oui: map[string]string{}}
+		if err := json.Unmarshal(deviceDBJSON, d); err != nil {
+			panic("device-db.json: " + err.Error())
+		}
+		ci := func(s string) *regexp.Regexp {
+			if s == "" {
+				return nil
+			}
+			return regexp.MustCompile("(?i)" + s)
+		}
+		for _, b := range d.Brands {
+			b.re = ci(b.Match)
+		}
+		for _, r := range d.Rules {
+			r.svc, r.text, r.notText = ci(r.Services), ci(r.Text), ci(r.NotText)
+		}
+		if zr, err := gzip.NewReader(bytes.NewReader(ouiGz)); err == nil {
+			sc := bufio.NewScanner(zr)
+			for sc.Scan() {
+				if k, v, ok := strings.Cut(sc.Text(), "\t"); ok {
+					d.oui[k] = v
+				}
+			}
+		}
+		db = d
+	})
+	return db
+}
+
+// MACVendor returns the registered owner of a MAC address ("" if unknown or randomised).
+func MACVendor(mac string) string {
+	h := strings.ToUpper(strings.NewReplacer(":", "", "-", "", ".", "").Replace(mac))
+	if len(h) < 6 {
+		return ""
+	}
+	d := loadDB()
+	for _, n := range []int{9, 7, 6} {
+		if len(h) >= n {
+			if v, ok := d.oui[h[:n]]; ok {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func brandFor(texts ...string) *brandEntry {
+	d := loadDB()
+	for _, t := range texts {
+		if strings.TrimSpace(t) == "" {
+			continue
+		}
+		for _, b := range d.Brands {
+			if b.re.MatchString(t) {
+				return b
+			}
+		}
+	}
+	return nil
+}
+
+// TypeLabel is the readable name of a device type.
+func TypeLabel(t string) string {
+	if l, ok := loadDB().Types[t]; ok {
+		return l
+	}
+	return "Unidentified"
+}
+
+// classify sets Vendor, Type, Kind, Group and a suggested driver from everything that was learned.
 func classify(f *Found) {
 	d := f.Details
-	if f.MAC != "" && len(f.MAC) >= 8 {
-		if v, ok := ouiVendors[f.MAC[:8]]; ok && f.Vendor == "" {
-			f.Vendor = v
-		}
+	if d == nil {
+		d = map[string]string{}
+		f.Details = d
 	}
-	text := strings.ToLower(strings.Join([]string{d["tlsOrg"], d["tlsSubject"], d["httpServer"], d["httpTitle"], d["httpAuth"],
-		d["ssdpServer"], d["upnpManufacturer"], d["upnpModelName"], d["sysDescr"], d["pjlinkManufacturer"], f.Hostname, f.Name}, " "))
-	setVendor := func(v string) {
-		if f.Vendor == "" {
-			f.Vendor = v
-		}
-	}
-	for _, kv := range [][2]string{{"crestron", "Crestron"}, {"extron", "Extron"}, {"q-sys", "QSC (Q-SYS)"}, {"biamp", "Biamp"},
-		{"shure", "Shure"}, {"samsung", "Samsung"}, {"lg electronics", "LG"}, {"viewsonic", "ViewSonic"}, {"epson", "Epson"},
-		{"panasonic", "Panasonic"}, {"barco", "Barco"}, {"christie", "Christie"}, {"sony", "Sony"}, {"hikvision", "Hikvision"},
-		{"dahua", "Dahua"}, {"axis", "Axis"}, {"hanwha", "Hanwha Vision"}, {"cisco", "Cisco"}, {"aruba", "HPE Aruba"},
-		{"netgear", "Netgear"}, {"tp-link", "TP-Link"}, {"mikrotik", "MikroTik"}, {"ubiquiti", "Ubiquiti"}, {"huawei", "Huawei"},
-		{"yealink", "Yealink"}, {"poly", "Poly"}, {"logitech", "Logitech"}, {"kramer", "Kramer"}, {"lightware", "Lightware"},
-		{"apple", "Apple"}, {"sonos", "Sonos"}, {"google", "Google"}, {"hp ", "HP"}, {"brother", "Brother"}, {"canon", "Canon"},
-		{"microsoft", "Microsoft"}, {"novastar", "Novastar"}, {"mersive", "Mersive"}, {"barco clickshare", "Barco"}} {
-		if strings.Contains(text, kv[0]) {
-			setVendor(kv[1])
-			break
+	registered := ""
+	if f.MAC != "" {
+		registered = MACVendor(f.MAC)
+		if registered != "" {
+			d["macVendor"] = registered
 		}
 	}
 	if v := d["pjlinkManufacturer"]; v != "" {
@@ -56,64 +156,134 @@ func classify(f *Found) {
 	if m := d["upnpModelName"]; m != "" && f.Model == "" {
 		f.Model = m
 	}
+	text := strings.Join([]string{d["tlsOrg"], d["tlsSubject"], d["httpServer"], d["httpTitle"], d["httpAuth"], d["ssdpServer"],
+		d["upnpManufacturer"], d["upnpModelName"], d["sysDescr"], d["onvifType"], f.Hostname, f.Name, f.Model}, " ")
 
-	svc := strings.Join(f.Services, " ")
+	// Brand: what the device says about itself first, then its MAC registration, then any name.
+	b := brandFor(f.Vendor, d["upnpManufacturer"], registered, d["tlsOrg"], d["sysDescr"], d["httpTitle"], d["httpServer"], f.Hostname, f.Name)
+	switch {
+	case b != nil:
+		f.Vendor, f.Group = b.Brand, b.Group
+	case f.Vendor == "" && registered != "":
+		f.Vendor = registered
+	}
+
+	// Ports that only one manufacturer uses.
+	if b == nil {
+		for port, name := range map[int]string{41794: "Crestron", 41796: "Crestron", 1710: "Q-SYS", 1515: "Samsung"} {
+			if has(f.OpenPorts, port) {
+				for _, e := range loadDB().Brands {
+					if e.Brand == name {
+						b = e
+						f.Vendor, f.Group = e.Brand, e.Group
+					}
+				}
+				break
+			}
+		}
+	}
+
+	svc := strings.ToLower(strings.Join(f.Services, " "))
+	brand := ""
+	if b != nil {
+		brand = b.Brand
+	}
+	f.Type = ""
+	for _, r := range loadDB().Rules {
+		if r.Brand != "" && r.Brand != brand {
+			continue
+		}
+		if r.NotBrand != "" && r.NotBrand == brand {
+			continue
+		}
+		if r.NoPorts && (len(f.OpenPorts) > 0 || len(f.Services) > 0) {
+			continue
+		}
+		if len(r.Ports) > 0 && !anyPort(f.OpenPorts, r.Ports) {
+			continue
+		}
+		if r.svc != nil && !r.svc.MatchString(svc) {
+			continue
+		}
+		if r.text != nil && !r.text.MatchString(text) {
+			continue
+		}
+		if r.notText != nil && r.notText.MatchString(text) {
+			continue
+		}
+		f.Type = r.Type
+		break
+	}
+	if f.Type == "" && b != nil {
+		f.Type = b.Type
+	}
+	private := registered == "" && len(f.MAC) >= 2 && strings.ContainsRune("26AEae", rune(f.MAC[1]))
+	if f.Type == "" && private && len(f.OpenPorts) == 0 {
+		f.Type = "phone" // phones and laptops use a random ("private") Wi-Fi address
+	}
+	if f.Type == "" {
+		f.Type = "unknown"
+	}
+	f.Kind = TypeLabel(f.Type)
+	if private && b == nil {
+		d["privateMAC"] = "yes"
+		if f.Type == "phone" {
+			f.Kind = "Phone or laptop (private Wi-Fi address)"
+		}
+	}
+	if brand == "Crestron" && len(f.OpenPorts) == 0 && len(f.Services) == 0 {
+		// Crestron hardware with no control port open: video bars and UC devices managed through
+		// XiO Cloud or room software. Monitored by presence until a driver exists.
+		f.Kind = "Crestron UC / video bar (no control port open)"
+	}
+	if f.Group == "" {
+		f.Group = groupOf(f.Type)
+	}
+
 	p := func(n int) bool { return has(f.OpenPorts, n) }
 	switch {
 	case p(41794) || p(41796):
-		f.Kind = "ControlProcessor"
 		f.Driver = "crestron.4series.network"
-		if f.Vendor == "" {
-			f.Vendor = "Crestron"
-		}
-	case f.Vendor == "Crestron":
-		// Crestron hardware with no control port open: video bars, UC devices, panels
-		// managed through XiO Cloud or room software. Monitor presence until a driver exists.
-		f.Kind = "Crestron device (no control port open)"
 	case strings.Contains(svc, "pjlink"):
-		f.Kind = "Projector"
-		if strings.Contains(strings.ToLower(f.Model+f.Name), "display") || strings.Contains(strings.ToLower(f.Model), "lcd") {
-			f.Kind = "Display"
-		}
 		f.Driver = "generic.pjlink.class1"
 	case p(1515):
-		f.Kind = "Display"
 		f.Driver = "samsung.mdc.display"
-		if f.Vendor == "" {
-			f.Vendor = "Samsung (MDC port open)"
-		}
-	case p(1710):
-		f.Kind = "DSP"
-		if f.Vendor == "" {
-			f.Vendor = "QSC (Q-SYS)"
-		}
-	case strings.Contains(svc, "onvif") || p(554) || p(37777) || strings.Contains(text, "ipc") || strings.Contains(text, "network camera"):
-		f.Kind = "CCTVCamera"
-		if strings.Contains(strings.ToLower(d["onvifType"]+text), "nvr") || strings.Contains(text, "recorder") {
-			f.Kind = "NVR"
-		}
-	case strings.Contains(svc, "netaudio") || strings.Contains(svc, "nmos") || strings.Contains(svc, "_ndi."):
-		f.Kind = "AVoIPEncoder"
-	case p(7142) || p(5000) && f.Vendor == "ViewSonic":
-		f.Kind = "Display"
-	case strings.Contains(svc, "_airplay.") || strings.Contains(svc, "_googlecast.") || strings.Contains(svc, "MediaRenderer") || strings.Contains(svc, "_sonos."):
-		f.Kind = "MediaPlayer"
-	case strings.Contains(svc, "_ipp.") || strings.Contains(svc, "_printer.") || p(9100):
-		f.Kind = "Printer"
-	case strings.Contains(svc, "snmp") && (strings.Contains(text, "switch") || strings.Contains(text, "router") || strings.Contains(text, "ios") || strings.Contains(text, "routeros")):
-		f.Kind = "NetworkSwitch"
-	case strings.Contains(svc, "InternetGatewayDevice") || strings.Contains(text, "router") || strings.Contains(text, "gateway"):
-		f.Kind = "Router"
-	case p(3389) || p(445) || strings.Contains(svc, "_smb.") || strings.Contains(svc, "_workstation."):
-		f.Kind = "Computer"
-	case len(f.OpenPorts) == 0 && len(f.Services) == 0:
-		f.Kind = "Unknown (answers ARP only)"
-	default:
-		f.Kind = "Other"
 	}
-
 	// Anything without a specific driver can still be watched for presence (ping, then ARP).
-	if f.Driver == "" && f.Kind != "Computer" {
+	if f.Driver == "" && f.Type != "computer" && f.Type != "phone" {
 		f.Driver = "generic.presence"
 	}
+}
+
+func anyPort(open, want []int) bool {
+	for _, w := range want {
+		if has(open, w) {
+			return true
+		}
+	}
+	return false
+}
+
+func groupOf(t string) string {
+	switch t {
+	case "display", "videowall", "projector":
+		return "Displays"
+	case "controller", "touchpanel", "matrix":
+		return "Control & AV"
+	case "dsp", "amp", "speaker", "microphone":
+		return "Audio"
+	case "camera", "ptz", "nvr", "intercom":
+		return "Security"
+	case "switch", "router", "ap":
+		return "Network"
+	case "videobar":
+		return "Collaboration"
+	case "encoder":
+		return "AV over IP"
+	case "computer", "phone", "printer":
+		return "IT"
+	case "lighting":
+		return "Building"
+	}
+	return "Other"
 }

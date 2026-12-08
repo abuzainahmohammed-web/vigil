@@ -57,7 +57,7 @@ h1 { margin: 0; font-size: 22px; } .sub { margin: 3px 0 18px; color: var(--mute)
 .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; gap: 12px; }
 .card.off { border-color: rgba(239,68,68,.45); }
 .card .b { flex: 1; min-width: 0; } .card .b b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; } .tg { font-size: 10.5px; padding: 1px 7px; border-radius: 6px; background: #17233A; color: #9DB5D8; font-family: ui-monospace, Consolas, monospace; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; } .tg { font-size: 10.5px; padding: 1px 7px; border-radius: 6px; background: #17233A; color: #9DB5D8; font-family: ui-monospace, Consolas, monospace; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
 .fchip { background: var(--panel); border: 1px solid var(--line2); border-radius: 99px; padding: 6px 12px; font-size: 12.5px; color: var(--mute); }
@@ -138,6 +138,7 @@ h1 { margin: 0; font-size: 22px; } .sub { margin: 3px 0 18px; color: var(--mute)
           </div>
         </div>
         <div class="filters" id="scanFilter"><button class="fchip on" data-sf="all">All</button><button class="fchip" data-sf="new">Ready to add</button><button class="fchip" data-sf="mon">Monitored</button><button class="fchip" data-sf="unk">Unidentified</button></div>
+        <div id="mfrStrip"></div>
         <div class="cards" id="scanCards"></div>
       </section>
 
@@ -294,14 +295,15 @@ function renderScan() {
     s.error ? 'Last scan failed: ' + s.error : list.length ? `Last scan ${ago(s.lastScan)} · ${(s.scope || []).join(', ')}` : 'No scan yet.';
   $('scanBtn').disabled = s.running;
   const rank = (x) => (x.driver && !adopted(x) ? 0 : adopted(x) ? 1 : x.kind && !x.kind.startsWith('Unknown') ? 2 : 3);
-  const f = list.filter((x) => S.sf === 'all' || (S.sf === 'new' && x.driver && !adopted(x)) || (S.sf === 'mon' && adopted(x)) || (S.sf === 'unk' && (!x.kind || x.kind.startsWith('Unknown'))))
+  $('mfrStrip').innerHTML = VigilArt.vendorStrip(list, S.vendor || '', adopted);
+  const f = list.filter((x) => (!S.vendor || (x.vendor || 'Unknown manufacturer') === S.vendor) && (S.sf === 'all' || (S.sf === 'new' && x.driver && !adopted(x)) || (S.sf === 'mon' && adopted(x)) || (S.sf === 'unk' && (!x.type || x.type === 'unknown'))))
     .sort((a, b) => rank(a) - rank(b) || a.ip.localeCompare(b.ip, undefined, { numeric: true }));
   $('scanCards').innerHTML = f.map((x) => {
-    const title = x.name || x.hostname || x.kind || x.ip, look = { class: x.kind, vendor: x.vendor, model: x.model, name: x.name || x.hostname };
+    const title = x.name || x.hostname || x.kind || x.ip, look = { type: x.type, class: x.kind, vendor: x.vendor, model: x.model, name: x.name || x.hostname };
     const act = adopted(x) ? '<span class="sev ok">Monitored</span>' : `<button class="sm ${x.driver ? 'primary' : ''}" data-adopt="${esc(x.ip)}">${x.driver ? 'Add' : 'Add with a driver…'}</button>`;
-    return `<div class="card"><div class="art" style="width:78px;height:64px">${art(look, 70)}</div><div class="b"><b>${esc(title)}</b>
+    return `<div class="card"><div class="art" style="width:78px;height:64px">${art(look, 70)}</div><div class="b">${VigilArt.brandBadge(x)}<b>${esc(title)}</b>
       <div class="mono" style="color:#A9C4EA">${esc(x.ip)} <span class="dim">${esc(x.mac || '')}</span></div>
-      <div class="dim">${esc(x.kind || 'Unknown')}${x.vendor || x.model ? ' · ' + esc([x.vendor, x.model].filter(Boolean).join(' ')) : ''}</div>
+      <div class="dim">${esc(x.kind || 'Unidentified')}${x.model ? ' · ' + esc(x.model) : ''}</div>
       <div class="tags">${(x.openPorts || []).slice(0, 8).map((p) => `<span class="tg">${p}</span>`).join('')}${(x.services || []).slice(0, 3).map((p) => `<span class="tg" style="color:#C4B5FD">${esc(p)}</span>`).join('')}</div>
       <div style="display:flex;justify-content:space-between;align-items:center"><span class="dim">${x.driver ? 'Suggested: ' + esc(x.driver) : 'via ' + esc((x.sources || []).join(', '))}</span>${act}</div></div></div>`;
   }).join('') || `<div class="empty panel" style="grid-column:1/-1">${list.length ? 'Nothing in this view.' : 'Press Scan now to look for devices.'}</div>`;
@@ -356,7 +358,7 @@ const close = () => { $('modalRoot').innerHTML = ''; };
 
 function deviceForm(init, isEdit) {
   const opts = S.drivers.map((d) => `<option value="${esc(d.id)}">${esc(d.vendor)} · ${esc(d.family || d.id)}${d.class ? ' (' + esc(d.class) + ')' : ''}</option>`).join('');
-  modal(`<h3>${isEdit ? 'Edit device' : 'Add device'}</h3>
+  modal(`<h3>${isEdit ? 'Edit device' : 'Add device'}${init.vendor ? ` <span class="vg-brand" style="vertical-align:middle;margin-left:6px">${esc(init.vendor)}</span>` : ''}</h3>
     <div class="form">
       <div><label>Name</label><input id="fName" value="${esc(init.name || '')}" placeholder="Boardroom display"></div>
       <div><label>Room</label><input id="fRoom" value="${esc(init.room || '')}" placeholder="Boardroom"></div>
@@ -377,6 +379,7 @@ function deviceForm(init, isEdit) {
     $('fId').oninput = () => { $('fId').dataset.touched = '1'; };
     const read = () => { const dc = { id: $('fId').value.trim() || slug($('fName').value || $('fHost').value), name: $('fName').value.trim(), room: $('fRoom').value.trim(), host: $('fHost').value.trim(), driver: $('fDrv').value };
       if ($('fPort').value) dc.port = Number($('fPort').value);
+      if (init.type) { dc.type = init.type; dc.vendor = init.vendor; dc.model = init.model; }
       const params = { ...(init.params || {}) }; if ($('fPw').value) params.password = $('fPw').value; if (Object.keys(params).length) dc.params = params;
       return dc; };
     $('fTest').onclick = async () => {
@@ -427,11 +430,12 @@ document.addEventListener('click', async (ev) => {
       if (S.tab === 'settings') loadSettings();
       return render();
     }
+    if (t.dataset.vendor !== undefined) { S.vendor = t.dataset.vendor; return renderScan(); }
     if (t.dataset.sf) { S.sf = t.dataset.sf; document.querySelectorAll('#scanFilter .fchip').forEach((b) => b.classList.toggle('on', b === t)); return renderScan(); }
     if (t.id === 'scanBtn') { await api('POST', '/api/scan', { subnets: $('scanNets').value }); toast('Scan started'); setTimeout(load, 800); return; }
     if (t.dataset.adopt) {
       const x = S.st.discovery.devices.find((d) => d.ip === t.dataset.adopt);
-      return deviceForm({ name: x.name || x.hostname || (x.vendor ? x.vendor + ' ' : '') + (x.kind || 'device'), host: x.ip, driver: x.driver, room: '', id: 'disc-' + x.ip.replace(/\./g, '-') }, false);
+      return deviceForm({ name: x.name || x.hostname || (x.vendor ? x.vendor + ' ' : '') + (x.kind || 'device'), host: x.ip, driver: x.driver, room: '', id: 'disc-' + x.ip.replace(/\./g, '-'), type: x.type, vendor: x.vendor, model: x.model }, false);
     }
     if (t.id === 'addManual') return deviceForm({}, false);
     if (t.dataset.edit) { const d = S.st.devices.find((x) => x.id === t.dataset.edit); return deviceForm({ ...d }, true); }

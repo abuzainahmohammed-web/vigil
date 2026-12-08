@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pixora/vigil/edge/internal/discovery"
 	"github.com/pixora/vigil/edge/internal/driver"
 	"github.com/pixora/vigil/edge/internal/model"
 	"github.com/pixora/vigil/edge/internal/transport"
@@ -29,6 +30,10 @@ type DeviceConfig struct {
 	SerialPath string         `json:"serialPath,omitempty"`
 	Baud       int            `json:"baud,omitempty"`
 	Params     map[string]any `json:"params,omitempty"`
+	// What the network scan learned (picture, manufacturer, model); optional.
+	Type   string `json:"type,omitempty"`
+	Vendor string `json:"vendor,omitempty"`
+	Model  string `json:"model,omitempty"`
 }
 
 // Device is a running device.
@@ -57,6 +62,8 @@ type Snapshot struct {
 	Port     int            `json:"port,omitempty"`
 	Vendor   string         `json:"vendor"`
 	Class    string         `json:"class"`
+	Type     string         `json:"type,omitempty"`
+	Model    string         `json:"model,omitempty"`
 	Online   bool           `json:"online"`
 	LastSeen time.Time      `json:"lastSeen"`
 	Error    string         `json:"error,omitempty"`
@@ -295,8 +302,15 @@ func (d *Device) Snapshot() Snapshot {
 	for k := range d.drv.Commands {
 		cmds = append(cmds, k)
 	}
-	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Host: d.cfg.Host, Port: d.cfg.Port, Vendor: d.drv.Vendor,
-		Class: d.drv.Class, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
+	vendor, class := d.drv.Vendor, d.drv.Class
+	if d.cfg.Vendor != "" {
+		vendor = d.cfg.Vendor
+	}
+	if d.cfg.Type != "" {
+		class = discovery.TypeLabel(d.cfg.Type)
+	}
+	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Host: d.cfg.Host, Port: d.cfg.Port, Vendor: vendor,
+		Class: class, Type: d.cfg.Type, Model: d.cfg.Model, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
 }
 
 // Engine owns all driver-based devices on the site.

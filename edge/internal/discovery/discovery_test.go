@@ -59,11 +59,11 @@ func TestScanFindsAndClassifies(t *testing.T) {
 		by[f.IP] = f
 	}
 	p := by["127.0.0.2"]
-	if p.Kind != "Projector" || p.Driver != "generic.pjlink.class1" || p.Vendor != "EPSON" || p.Model != "EB-PU2010" || p.Name != "Hall projector" {
+	if p.Kind != "Projector" || p.Type != "projector" || p.Driver != "generic.pjlink.class1" || p.Vendor != "Epson" || p.Model != "EB-PU2010" || p.Name != "Hall projector" {
 		t.Fatalf("projector = %+v", p)
 	}
 	c := by["127.0.0.3"]
-	if c.Kind != "ControlProcessor" || c.Driver != "crestron.4series.network" || c.Vendor != "Crestron" {
+	if c.Type != "controller" || c.Driver != "crestron.4series.network" || c.Vendor != "Crestron" {
 		t.Fatalf("crestron = %+v", c)
 	}
 }
@@ -85,7 +85,7 @@ func TestSNMPRoundTrip(t *testing.T) {
 	}
 	f := &Found{IP: "10.0.0.2", Services: []string{"snmp"}, Details: map[string]string{"sysDescr": v["1.3.6.1.2.1.1.1.0"]}}
 	classify(f)
-	if f.Kind != "NetworkSwitch" || f.Vendor != "Cisco" {
+	if f.Type != "switch" || f.Vendor != "Cisco" {
 		t.Fatalf("switch classified as %+v", f)
 	}
 }
@@ -115,7 +115,34 @@ func TestCrestronVideoBarWithNoOpenPorts(t *testing.T) {
 	// 192.168.1.107 in the IPS lab: answers ARP only, Crestron MAC prefix.
 	f := &Found{IP: "192.168.1.107", MAC: "C4:42:68:2D:B6:4C", Sources: []string{"arp"}, Details: map[string]string{}}
 	classify(f)
-	if f.Vendor != "Crestron" || f.Kind != "Crestron device (no control port open)" || f.Driver != "generic.presence" {
+	if f.Vendor != "Crestron" || f.Type != "videobar" || f.Driver != "generic.presence" {
 		t.Fatalf("got %+v", f)
+	}
+}
+
+func TestDeviceDatabase(t *testing.T) {
+	if v := MACVendor("00:10:7f:aa:bb:cc"); v != "Crestron Electronics" {
+		t.Fatalf("OUI lookup: %q", v)
+	}
+	cases := []struct {
+		f           Found
+		vendor, typ string
+	}{
+		{Found{MAC: "BC:AD:28:01:02:03", OpenPorts: []int{80, 554}}, "Hikvision", "camera"},
+		{Found{MAC: "BC:AD:28:01:02:03", Hostname: "NVR-Lobby", OpenPorts: []int{80, 554}}, "Hikvision", "nvr"},
+		{Found{MAC: "00:0E:DD:01:02:03", OpenPorts: []int{80}}, "Shure", "microphone"},
+		{Found{MAC: "00:60:74:01:02:03", OpenPorts: []int{1710}}, "Q-SYS", "dsp"},
+		{Found{MAC: "00:05:A6:01:02:03", OpenPorts: []int{23, 80}}, "Extron", "matrix"},
+		{Found{IP: "x", OpenPorts: []int{9100}}, "", "printer"},
+		{Found{IP: "x", OpenPorts: []int{5555}}, "", "phone"},
+		{Found{MAC: "C4:42:68:01:02:03", Hostname: "TSW-1070-ABCD", OpenPorts: []int{80, 443}}, "Crestron", "touchpanel"},
+		{Found{IP: "x"}, "", "unknown"},
+	}
+	for _, c := range cases {
+		f := c.f
+		classify(&f)
+		if f.Vendor != c.vendor || f.Type != c.typ || f.Kind != TypeLabel(c.typ) {
+			t.Errorf("%+v: got vendor %q type %q kind %q", c.f, f.Vendor, f.Type, f.Kind)
+		}
 	}
 }

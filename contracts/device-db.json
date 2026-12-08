@@ -1,0 +1,662 @@
+{
+ "$comment": "VIGIL initial device database. 'brands' turns a registered manufacturer name (IEEE OUI) or a name the device announces into a short brand, its usual device type and a group. 'rules' are checked in order and refine the type from ports, announced services and text (host name, model, web page title, SNMP description). Types are the picture keys used by the dashboard and the edge console.",
+ "version": 1,
+ "types": {
+  "display": "Display",
+  "videowall": "Video wall / LED",
+  "projector": "Projector",
+  "controller": "Control processor",
+  "videobar": "Video bar / UC device",
+  "camera": "IP camera",
+  "ptz": "PTZ camera",
+  "nvr": "Video recorder (NVR)",
+  "switch": "Network switch",
+  "router": "Router / firewall",
+  "ap": "Wi-Fi access point",
+  "dsp": "Audio DSP / mixer",
+  "amp": "Amplifier",
+  "speaker": "Loudspeaker",
+  "microphone": "Microphone",
+  "touchpanel": "Touch panel",
+  "computer": "Computer",
+  "phone": "Phone / tablet",
+  "encoder": "AV over IP / streaming",
+  "matrix": "Matrix / presentation switcher",
+  "intercom": "Intercom / door station",
+  "printer": "Printer",
+  "lighting": "Lighting / shading",
+  "unknown": "Unidentified"
+ },
+ "brands": [
+  {
+   "brand": "Crestron",
+   "match": "\\bCRESTRON\\b",
+   "type": "controller",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Extron",
+   "match": "\\bEXTRON\\b",
+   "type": "matrix",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "AMX",
+   "match": "\\bAMX\\b|HARMAN PROFESSIONAL",
+   "type": "controller",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Q-SYS",
+   "match": "\\bQSC\\b|Q-SYS",
+   "type": "dsp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Biamp",
+   "match": "\\bBIAMP\\b|TESIRA",
+   "type": "dsp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Shure",
+   "match": "\\bSHURE\\b",
+   "type": "microphone",
+   "group": "Audio"
+  },
+  {
+   "brand": "Sennheiser",
+   "match": "\\bSENNHEISER\\b",
+   "type": "microphone",
+   "group": "Audio"
+  },
+  {
+   "brand": "Audio-Technica",
+   "match": "AUDIO-TECHNICA",
+   "type": "microphone",
+   "group": "Audio"
+  },
+  {
+   "brand": "Audinate (Dante)",
+   "match": "\\bAUDINATE\\b",
+   "type": "encoder",
+   "group": "Audio"
+  },
+  {
+   "brand": "Yamaha",
+   "match": "\\bYAMAHA CORP",
+   "type": "dsp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Bose",
+   "match": "\\bBOSE CORP",
+   "type": "speaker",
+   "group": "Audio"
+  },
+  {
+   "brand": "Sonos",
+   "match": "\\bSONOS\\b",
+   "type": "speaker",
+   "group": "Audio"
+  },
+  {
+   "brand": "Clear-Com",
+   "match": "CLEAR-COM",
+   "type": "intercom",
+   "group": "Audio"
+  },
+  {
+   "brand": "Kramer",
+   "match": "\\bKRAMER\\b",
+   "type": "matrix",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Lightware",
+   "match": "\\bLIGHTWARE\\b",
+   "type": "matrix",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Atlona",
+   "match": "\\bATLONA\\b",
+   "type": "matrix",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Control4",
+   "match": "\\bCONTROL4\\b|SNAP ONE|WIREPATH",
+   "type": "controller",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "RTI",
+   "match": "REMOTE TECHNOLOGIES",
+   "type": "controller",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Savant",
+   "match": "\\bSAVANT SYSTEMS\\b",
+   "type": "controller",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Lutron",
+   "match": "\\bLUTRON\\b",
+   "type": "lighting",
+   "group": "Building"
+  },
+  {
+   "brand": "Barco",
+   "match": "\\bBARCO\\b",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Samsung",
+   "match": "\\bSAMSUNG\\b",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "LG",
+   "match": "\\bLG ELECTRONICS\\b|\\bLG INNOTEK\\b",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "Sony",
+   "match": "\\bSONY CORP|SONY HOME|SONY VISUAL",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "Sharp / NEC",
+   "match": "\\bSHARP CORP|SHARP NEC|NEC DISPLAY",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "Philips",
+   "match": "\\bPHILIPS\\b|TP VISION|MMD MONITORS",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "ViewSonic",
+   "match": "\\bVIEWSONIC\\b",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "Planar",
+   "match": "\\bPLANAR\\b",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Novastar",
+   "match": "NOVASTAR",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Epson",
+   "match": "\\bEPSON\\b",
+   "type": "projector",
+   "group": "Displays"
+  },
+  {
+   "brand": "BenQ",
+   "match": "\\bBENQ\\b",
+   "type": "projector",
+   "group": "Displays"
+  },
+  {
+   "brand": "Optoma",
+   "match": "\\bOPTOMA\\b",
+   "type": "projector",
+   "group": "Displays"
+  },
+  {
+   "brand": "Christie",
+   "match": "\\bCHRISTIE DIGITAL\\b",
+   "type": "projector",
+   "group": "Displays"
+  },
+  {
+   "brand": "Panasonic",
+   "match": "\\bPANASONIC\\b",
+   "type": "projector",
+   "group": "Displays"
+  },
+  {
+   "brand": "Datapath",
+   "match": "\\bDATAPATH\\b",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Yealink",
+   "match": "\\bYEALINK\\b",
+   "type": "videobar",
+   "group": "Collaboration"
+  },
+  {
+   "brand": "Poly",
+   "match": "\\bPOLYCOM\\b|\\bPLANTRONICS\\b",
+   "type": "videobar",
+   "group": "Collaboration"
+  },
+  {
+   "brand": "Logitech",
+   "match": "\\bLOGITECH\\b",
+   "type": "videobar",
+   "group": "Collaboration"
+  },
+  {
+   "brand": "Neat",
+   "match": "\\bNEATFRAME\\b",
+   "type": "videobar",
+   "group": "Collaboration"
+  },
+  {
+   "brand": "Lumens",
+   "match": "\\bLUMENS DIGITAL\\b",
+   "type": "ptz",
+   "group": "Collaboration"
+  },
+  {
+   "brand": "Blackmagic",
+   "match": "BLACKMAGIC",
+   "type": "encoder",
+   "group": "Broadcast"
+  },
+  {
+   "brand": "AJA",
+   "match": "\\bAJA VIDEO\\b",
+   "type": "encoder",
+   "group": "Broadcast"
+  },
+  {
+   "brand": "Matrox",
+   "match": "\\bMATROX\\b",
+   "type": "encoder",
+   "group": "Broadcast"
+  },
+  {
+   "brand": "Hikvision",
+   "match": "HIKVISION",
+   "type": "camera",
+   "group": "Security"
+  },
+  {
+   "brand": "Dahua",
+   "match": "\\bDAHUA\\b",
+   "type": "camera",
+   "group": "Security"
+  },
+  {
+   "brand": "Axis",
+   "match": "\\bAXIS COMMUNICATIONS\\b",
+   "type": "camera",
+   "group": "Security"
+  },
+  {
+   "brand": "Hanwha Vision",
+   "match": "\\bHANWHA\\b|SAMSUNG TECHWIN",
+   "type": "camera",
+   "group": "Security"
+  },
+  {
+   "brand": "Uniview",
+   "match": "\\bUNIVIEW\\b",
+   "type": "camera",
+   "group": "Security"
+  },
+  {
+   "brand": "Bosch",
+   "match": "\\bBOSCH\\b",
+   "type": "camera",
+   "group": "Security"
+  },
+  {
+   "brand": "2N",
+   "match": "2N TELEKOMUNIKACE",
+   "type": "intercom",
+   "group": "Security"
+  },
+  {
+   "brand": "Cisco Meraki",
+   "match": "\\bMERAKI\\b",
+   "type": "ap",
+   "group": "Network"
+  },
+  {
+   "brand": "Cisco",
+   "match": "\\bCISCO\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "HPE Aruba",
+   "match": "HEWLETT PACKARD ENTERPRISE|\\bARUBA\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Juniper",
+   "match": "\\bJUNIPER NETWORKS\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Netgear",
+   "match": "\\bNETGEAR\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "MikroTik",
+   "match": "ROUTERBOARD|MIKROTIK",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "TP-Link",
+   "match": "TP-LINK",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "Ubiquiti",
+   "match": "\\bUBIQUITI\\b",
+   "type": "ap",
+   "group": "Network"
+  },
+  {
+   "brand": "Ruckus",
+   "match": "\\bRUCKUS\\b",
+   "type": "ap",
+   "group": "Network"
+  },
+  {
+   "brand": "Fortinet",
+   "match": "\\bFORTINET\\b",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "Huawei",
+   "match": "\\bHUAWEI TECHNOLOGIES\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Zyxel",
+   "match": "\\bZYXEL\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Apple",
+   "match": "\\bAPPLE\\b",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Dell",
+   "match": "\\bDELL\\b",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "HP",
+   "match": "\\bHEWLETT PACKARD\\b|\\bHP INC\\b",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Lenovo",
+   "match": "\\bLENOVO\\b",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Intel (PC network card)",
+   "match": "\\bINTEL CORP",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Microsoft",
+   "match": "\\bMICROSOFT\\b",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Raspberry Pi",
+   "match": "RASPBERRY PI",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Google",
+   "match": "\\bGOOGLE\\b",
+   "type": "phone",
+   "group": "IT"
+  },
+  {
+   "brand": "Huawei (device)",
+   "match": "\\bHUAWEI DEVICE\\b",
+   "type": "phone",
+   "group": "IT"
+  },
+  {
+   "brand": "Xiaomi",
+   "match": "\\bXIAOMI\\b",
+   "type": "phone",
+   "group": "IT"
+  },
+  {
+   "brand": "Brother",
+   "match": "\\bBROTHER INDUSTRIES\\b",
+   "type": "printer",
+   "group": "IT"
+  },
+  {
+   "brand": "Canon",
+   "match": "\\bCANON INC\\b",
+   "type": "printer",
+   "group": "IT"
+  },
+  {
+   "brand": "Xerox",
+   "match": "\\bXEROX\\b",
+   "type": "printer",
+   "group": "IT"
+  },
+  {
+   "brand": "Ricoh",
+   "match": "\\bRICOH\\b",
+   "type": "printer",
+   "group": "IT"
+  },
+  {
+   "brand": "Kyocera",
+   "match": "\\bKYOCERA\\b",
+   "type": "printer",
+   "group": "IT"
+  }
+ ],
+ "rules": [
+  {
+   "type": "controller",
+   "ports": [
+    41794,
+    41796
+   ]
+  },
+  {
+   "type": "videobar",
+   "brand": "Crestron",
+   "text": "uc-|flex|video ?bar|mercury|soundbar|uc engine"
+  },
+  {
+   "type": "touchpanel",
+   "brand": "Crestron",
+   "text": "\\btsw|\\bts-|touch ?(screen|panel)|tss-"
+  },
+  {
+   "type": "encoder",
+   "brand": "Crestron",
+   "text": "nvx|dm-nvx|dmnvx"
+  },
+  {
+   "type": "videobar",
+   "brand": "Crestron",
+   "noPorts": true
+  },
+  {
+   "type": "touchpanel",
+   "brand": "AMX",
+   "text": "mxt|mxd|modero|touch"
+  },
+  {
+   "type": "phone",
+   "brand": "Samsung",
+   "text": "android|galaxy|\\bsm-[a-z]"
+  },
+  {
+   "type": "phone",
+   "ports": [
+    5555
+   ]
+  },
+  {
+   "type": "display",
+   "ports": [
+    1515
+   ]
+  },
+  {
+   "type": "projector",
+   "services": "pjlink",
+   "notText": "display|lcd|monitor"
+  },
+  {
+   "type": "display",
+   "services": "pjlink"
+  },
+  {
+   "type": "dsp",
+   "ports": [
+    1710
+   ]
+  },
+  {
+   "type": "nvr",
+   "text": "\\bnvr\\b|\\bdvr\\b|recorder"
+  },
+  {
+   "type": "ptz",
+   "text": "\\bptz\\b|eagle ?eye|huddly"
+  },
+  {
+   "type": "camera",
+   "services": "onvif"
+  },
+  {
+   "type": "camera",
+   "ports": [
+    554,
+    37777
+   ]
+  },
+  {
+   "type": "dsp",
+   "brand": "Biamp"
+  },
+  {
+   "type": "dsp",
+   "brand": "Q-SYS"
+  },
+  {
+   "type": "microphone",
+   "brand": "Audio-Technica"
+  },
+  {
+   "type": "microphone",
+   "brand": "Sennheiser"
+  },
+  {
+   "type": "microphone",
+   "brand": "Shure"
+  },
+  {
+   "type": "encoder",
+   "services": "netaudio|_dante|nmos|_ndi\\.|aes67"
+  },
+  {
+   "type": "printer",
+   "services": "_ipp\\.|_printer\\.|_pdl-datastream"
+  },
+  {
+   "type": "printer",
+   "ports": [
+    9100
+   ]
+  },
+  {
+   "type": "printer",
+   "brand": "HP",
+   "text": "laserjet|officejet|deskjet|printer"
+  },
+  {
+   "type": "speaker",
+   "services": "_sonos\\.|_raop\\.|_airplay\\.",
+   "brand": "Sonos"
+  },
+  {
+   "type": "display",
+   "services": "_googlecast\\.|mediarenderer|_airplay\\.",
+   "notBrand": "Apple"
+  },
+  {
+   "type": "ap",
+   "text": "access point|\\bunifi\\b|\\buap\\b"
+  },
+  {
+   "type": "switch",
+   "services": "snmp",
+   "text": "switch|catalyst|procurve|ex[0-9]{4}"
+  },
+  {
+   "type": "router",
+   "text": "router|gateway|firewall|fortigate|routeros|archer"
+  },
+  {
+   "type": "router",
+   "services": "internetgatewaydevice"
+  },
+  {
+   "type": "computer",
+   "ports": [
+    3389
+   ]
+  },
+  {
+   "type": "computer",
+   "ports": [
+    445
+   ],
+   "notBrand": "Synology"
+  },
+  {
+   "type": "computer",
+   "services": "_smb\\.|_workstation\\.|_device-info\\."
+  }
+ ]
+}

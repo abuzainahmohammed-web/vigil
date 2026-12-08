@@ -4,4 +4,6 @@ set -e
 cd "$(dirname "$0")/.."
 rm -rf edge/cmd/vigil-edge/builtin && mkdir -p edge/cmd/vigil-edge/builtin && cp -r drivers/* edge/cmd/vigil-edge/builtin/
 cp platform/web/devices.js platform/web/icon.svg edge/internal/localui/
+
+cp contracts/device-db.json edge/internal/discovery/device-db.json
 echo "shared files synced"

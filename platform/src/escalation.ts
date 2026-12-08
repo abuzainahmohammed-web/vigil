@@ -2,7 +2,7 @@
 // turn once the alert is older than the level's delay. Acknowledging stops escalation;
 // resolving sends a "resolved" notice to everyone who was told about the alert.
 import { type DB, now } from './db.ts';
-import { sendMail, sendPush, generateVapid, type Smtp, type Vapid } from './notify.ts';
+import { sendMail, sendGraphMail, sendPush, generateVapid, type Graph, type Smtp, type Vapid } from './notify.ts';
 
 
 export interface Step { afterMin: number; people: string[]; channels: ('push' | 'email')[] }
@@ -22,7 +22,7 @@ export function vapid(db: DB): Vapid {
 }
 
 interface AlertRow { id: number; site_id: string; edge_id: string; device: string | null; code: string; severity: string; message: string; status: string; opened_at: string; count: number }
-interface PolicyRow { id: number; name: string; severity: string; site_id: string | null; steps: string; notify_resolved: number }
+interface PolicyRow { id: number; name: string; severity: string; site_id: string | null; rooms: string; steps: string; notify_resolved: number }
 interface Person { id: string; name: string; email: string | null; active: number }
 
 export type Sender = {
@@ -34,11 +34,31 @@ export function defaultSender(db: DB): Sender {
   return {
     push: (sub, payload) => sendPush(sub, payload, vapid(db)),
     mail: async (to, subject, text, html) => {
-      const smtp = getSetting<Smtp>(db, 'smtp');
-      if (!smtp?.host) throw new Error('email is not set up (Settings → Notifications)');
-      await sendMail(smtp, to, subject, text, html);
+      const m = mailSettings(db);
+      if (m.provider === 'm365' && m.method === 'graph') {
+        if (!m.graph?.clientSecret) throw new Error('Microsoft 365 email is not finished (Escalation → Email)');
+        return sendGraphMail(m.graph, to, subject, text, html);
+      }
+      if (!m.smtp?.host) throw new Error('email is not set up (Escalation → Email)');
+      await sendMail(m.smtp, to, subject, text, html);
     },
   };
+}
+
+// Email settings: Microsoft 365 (Graph or SMTP), Gmail (app password) or any SMTP server.
+export interface MailSettings { provider: 'm365' | 'gmail' | 'smtp'; method?: 'graph' | 'smtp'; smtp?: Smtp; graph?: Graph }
+export function mailSettings(db: DB): MailSettings {
+  const m = getSetting<MailSettings>(db, 'mail');
+  if (m) return m;
+  const legacy = getSetting<Smtp>(db, 'smtp');
+  return { provider: 'smtp', method: 'smtp', smtp: legacy };
+}
+
+// Room of an alert's device ("Unassigned" when the device has none; system alerts have no room).
+export function roomOf(db: DB, deviceId: string | null): string {
+  if (!deviceId) return '';
+  const d = db.prepare('SELECT room FROM devices WHERE id = ?').get(deviceId) as { room: string | null } | undefined;
+  return d ? (d.room || 'Unassigned') : '';
 }
 
 function deviceName(db: DB, deviceId: string | null): string {
@@ -102,6 +122,8 @@ export async function escalate(db: DB, send: Sender): Promise<number> {
       for (const pol of policies) {
         if (pol.severity !== 'any' && pol.severity !== a.severity) continue;
         if (pol.site_id && pol.site_id !== a.site_id) continue;
+        const rooms = JSON.parse(pol.rooms || '[]') as string[];
+        if (rooms.length && !rooms.includes(roomOf(db, a.device))) continue;
         const steps = JSON.parse(pol.steps) as Step[];
         for (let lvl = 0; lvl < steps.length; lvl++) {
           const st = steps[lvl];
