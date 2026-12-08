@@ -293,7 +293,10 @@ func setFirewall(cfg *config, exe string) error {
 		sh("netsh", "advfirewall", "firewall", "delete", "rule", "name="+r)
 	}
 	add := func(args ...string) error {
-		base := []string{"advfirewall", "firewall", "add", "rule", "dir=in", "action=allow", "profile=private,domain"}
+		base := []string{"advfirewall", "firewall", "add", "rule", "dir=in", "action=allow"}
+		if !strings.Contains(strings.Join(args, " "), "profile=") {
+			base = append(base, "profile=private,domain")
+		}
 		if out, err := sh("netsh", append(base, args...)...); err != nil {
 			return fmt.Errorf("firewall: %s", out)
 		}
@@ -316,7 +319,9 @@ func setFirewall(cfg *config, exe string) error {
 		ips = append(ips, ip)
 	}
 	if p := port(cfg.Controllers.PlainListen); p != "" && len(ips) > 0 {
-		if err := add("name="+firewallRules[2], "protocol=TCP", "localport="+p, "remoteip="+strings.Join(ips, ",")); err != nil {
+		// Pinned to the processors' own addresses, so it is safe on every network profile: a site
+		// network that Windows marks "Public" must not silently block the control systems.
+		if err := add("name="+firewallRules[2], "protocol=TCP", "localport="+p, "remoteip="+strings.Join(ips, ","), "profile=any"); err != nil {
 			errs = append(errs, err.Error())
 		}
 	}
