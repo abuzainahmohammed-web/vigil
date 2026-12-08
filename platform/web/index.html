@@ -875,7 +875,7 @@ async function deviceDrawer(id) {
   const s = streamOf(d);
   const pts = Object.entries(d.points || {});
   const al = S.alerts.filter((a) => a.device === id);
-  const canPower = ['display', 'projector', 'videowall'].includes(VigilArt.kindOf(d)) && d.source === 'driver';
+  const canPower = (['display', 'projector', 'videowall'].includes(VigilArt.kindOf(d)) && d.source === 'driver') || String(d.source).startsWith('controller:');
   $('modalRoot').innerHTML = `<div class="scrim" id="scrim" style="padding:0;justify-content:flex-end"></div><div class="drawer">
     <div class="hero"><button class="sm ghost x" data-close>✕</button>${art(d, 220)}<h2 style="margin:6px 0 2px">${esc(d.name || d.device_ref)}</h2>
       <div class="mono" style="color:#A9C4EA">${esc(devIp(d) || 'no IP')}</div><div style="margin-top:8px;display:flex;gap:6px;justify-content:center">${statusSev(d)}${s ? `<span class="sev ${s === 'live' ? 'ok' : s === 'down' ? 'critical' : 'unknown'}"><span class="livedot ${s}"></span> stream ${s}</span>` : ''}</div></div>
