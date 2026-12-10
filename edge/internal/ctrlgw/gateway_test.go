@@ -182,3 +182,40 @@ func TestPlainTokenLogin(t *testing.T) {
 		t.Fatalf("token accepted on main listener: %v", m)
 	}
 }
+
+// The edge connects to a processor that only listens (Wi-Fi isolation, firewall on the edge PC).
+func TestDialAgent(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	sink := &collect{}
+	g := New(Config{Agents: map[string]string{"rmc4-lab": "tok123"}, PlainAgents: map[string]string{"rmc4-lab": "127.0.0.1"},
+		DialAgents: map[string]string{"rmc4-lab": ln.Addr().String()}, Heartbeat: 30}, sink)
+	go g.Serve()
+	defer g.Close()
+	ln.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Second))
+	c, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("edge never connected: %v", err)
+	}
+	a := &fakeAgent{c: c, r: bufio.NewReader(c)}
+	if m := a.read(t); m["t"] != "challenge" {
+		t.Fatalf("want challenge, got %v", m)
+	}
+	a.send(t, map[string]any{"t": "hello", "agent": "rmc4-lab", "platform": "crestron", "token": "tok123"})
+	if m := a.read(t); m["t"] != "welcome" {
+		t.Fatalf("dialled agent refused: %v", m)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, ag := range g.Agents() {
+			if ag.ID == "rmc4-lab" && ag.Connected {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("agent not shown as connected")
+}

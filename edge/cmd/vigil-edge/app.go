@@ -227,6 +227,32 @@ func (a *app) Unpair() error {
 
 // ---------- controllers ----------
 
+// SetControllerDial makes the edge connect to the processor (port > 0) instead of waiting for it.
+func (a *app) SetControllerDial(id string, port int) error {
+	err := a.cfg.update(func(c *config) error {
+		ip := c.Controllers.PlainAgents[id]
+		if _, ok := c.Controllers.Agents[id]; !ok || ip == "" {
+			return fmt.Errorf("controller %s needs a LAN IP address first", id)
+		}
+		if port <= 0 {
+			delete(c.Controllers.DialAgents, id)
+			return nil
+		}
+		if port > 65535 {
+			return fmt.Errorf("port must be 1-65535")
+		}
+		c.Controllers.DialAgents[id] = net.JoinHostPort(ip, fmt.Sprint(port))
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	c := a.cfg.get()
+	a.gw.SetAgents(c.Controllers.Agents, c.Controllers.PlainAgents, c.Controllers.DialAgents)
+	log.Printf("controller %s: edge connects to it = %v", id, port > 0)
+	return nil
+}
+
 func (a *app) AddController(id, ip string) (map[string]any, error) {
 	if !idRe.MatchString(id) {
 		return nil, fmt.Errorf("controller id: use letters, digits, dot, dash or underscore")
@@ -249,7 +275,7 @@ func (a *app) AddController(id, ip string) (map[string]any, error) {
 		return nil, err
 	}
 	c := a.cfg.get()
-	a.gw.SetAgents(c.Controllers.Agents, c.Controllers.PlainAgents)
+	a.gw.SetAgents(c.Controllers.Agents, c.Controllers.PlainAgents, c.Controllers.DialAgents)
 	a.refreshFirewall(&c)
 	host := firstLANIP()
 	port := 47800
@@ -272,13 +298,14 @@ func (a *app) RemoveController(id string) error {
 		}
 		delete(c.Controllers.Agents, id)
 		delete(c.Controllers.PlainAgents, id)
+		delete(c.Controllers.DialAgents, id)
 		return nil
 	})
 	if err != nil {
 		return err
 	}
 	c := a.cfg.get()
-	a.gw.SetAgents(c.Controllers.Agents, c.Controllers.PlainAgents)
+	a.gw.SetAgents(c.Controllers.Agents, c.Controllers.PlainAgents, c.Controllers.DialAgents)
 	a.refreshFirewall(&c)
 	log.Printf("controller %s removed", id)
 	return nil
@@ -331,11 +358,11 @@ func (a *app) Status() map[string]any {
 	var ctl []map[string]any
 	for _, ag := range agents {
 		ctl = append(ctl, map[string]any{"id": ag.ID, "platform": ag.Platform, "model": ag.Model, "firmware": ag.Firmware, "connected": ag.Connected,
-			"lastSeen": ag.LastSeen, "health": ag.Health, "devices": ag.Devices, "lanIp": c.Controllers.PlainAgents[ag.ID]})
+			"lastSeen": ag.LastSeen, "health": ag.Health, "devices": ag.Devices, "lanIp": c.Controllers.PlainAgents[ag.ID], "dial": c.Controllers.DialAgents[ag.ID]})
 	}
 	for id := range c.Controllers.Agents {
 		if !known[id] {
-			ctl = append(ctl, map[string]any{"id": id, "connected": false, "neverConnected": true, "lanIp": c.Controllers.PlainAgents[id]})
+			ctl = append(ctl, map[string]any{"id": id, "connected": false, "neverConnected": true, "lanIp": c.Controllers.PlainAgents[id], "dial": c.Controllers.DialAgents[id]})
 		}
 	}
 	return map[string]any{

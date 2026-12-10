@@ -334,7 +334,8 @@ function renderControllers() {
       <div class="dim">${esc([a.platform, a.model, a.firmware].filter(Boolean).join(' · ') || 'Load the VIGIL agent on the processor')}${a.lanIp ? ' · LAN ' + esc(a.lanIp) : ''}</div>
       <div class="tags">${Object.entries(h).slice(0, 5).map(([k, v]) => `<span class="tg">${esc(k)}: ${esc(String(v).slice(0, 30))}</span>`).join('')}</div>
       <div class="dim">${(a.devices || []).length} devices reported · seen ${ago(a.lastSeen)}</div>
-      <div class="acts"><button class="sm danger" data-ctldel="${esc(a.id)}">Remove</button></div></div></div>`;
+      <div class="dim">${a.dial ? `Edge connects to the processor at <span class="mono">${esc(a.dial)}</span>` : 'The processor connects to this edge'}</div>
+      <div class="acts">${a.lanIp ? (a.dial ? `<button class="sm" data-ctldial="${esc(a.id)}" data-port="0">Let the processor connect instead</button>` : `<button class="sm" data-ctldial="${esc(a.id)}" data-port="47801">Edge connects to processor</button>`) : ''}<button class="sm danger" data-ctldel="${esc(a.id)}">Remove</button></div></div></div>`;
   }).join('') || '<div class="empty panel" style="grid-column:1/-1">No control system yet. Add one to get its agent settings file.</div>';
 }
 
@@ -442,6 +443,7 @@ document.addEventListener('click', async (ev) => {
     if (t.dataset.del) { if (confirmBtn(t, 'Remove?')) { await api('DELETE', '/api/devices/' + encodeURIComponent(t.dataset.del)); toast('Removed'); load(); } return; }
     if (t.dataset.cmd) { t.disabled = true; try { await api('POST', '/api/command/' + t.dataset.id, { action: t.dataset.cmd }); toast(`${t.dataset.cmd}: done`); } finally { t.disabled = false; } return load(); }
     if (t.id === 'addCtl') return controllerForm();
+    if (t.dataset.ctldial) { await api('PUT', `/api/controllers/${encodeURIComponent(t.dataset.ctldial)}/dial`, { port: Number(t.dataset.port) }); toast(Number(t.dataset.port) ? 'The edge now connects to the processor every 10 s until it answers' : 'Waiting for the processor to connect'); return load(); }
     if (t.dataset.ctldel) { if (confirmBtn(t, 'Remove?')) { await api('DELETE', '/api/controllers/' + encodeURIComponent(t.dataset.ctldel)); toast('Removed'); load(); } return; }
     if (t.id === 'pairBtn') {
       t.disabled = true; $('pairRes').innerHTML = '<div class="result">Pairing…</div>';

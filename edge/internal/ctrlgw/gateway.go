@@ -37,6 +37,10 @@ type Config struct {
 	// Such agents send their secret as "token" and are accepted only from the listed IPs.
 	PlainListen string            `json:"plainListen"` // e.g. "0.0.0.0:47801"
 	PlainAgents map[string]string `json:"plainAgents"` // agent id -> allowed source IP
+	// Agents the edge connects to (agent id -> "host:port"), for networks where the processor
+	// cannot open a connection to the edge (Wi-Fi client isolation, firewalls). Same login as the
+	// LAN listener: the agent must also be in Agents and PlainAgents with that host's IP.
+	DialAgents map[string]string `json:"dialAgents,omitempty"`
 }
 
 // AgentInfo is the live view of one controller agent.
@@ -75,10 +79,12 @@ type Gateway struct {
 	ln      net.Listener
 	plainLn net.Listener
 
-	mu     sync.Mutex
-	agents map[string]*Agent
-	cmdSeq int64
-	conns  sync.WaitGroup
+	mu      sync.Mutex
+	agents  map[string]*Agent
+	cmdSeq  int64
+	conns   sync.WaitGroup
+	dialing map[string]bool
+	stop    chan struct{}
 }
 
 // msg is any VCP message; unused fields stay empty.
@@ -117,7 +123,7 @@ func New(cfg Config, sink model.Sink) *Gateway {
 	if cfg.Heartbeat == 0 {
 		cfg.Heartbeat = 30
 	}
-	g := &Gateway{cfg: cfg, sink: sink, agents: map[string]*Agent{}}
+	g := &Gateway{cfg: cfg, sink: sink, agents: map[string]*Agent{}, dialing: map[string]bool{}, stop: make(chan struct{})}
 	g.loadSeqs()
 	return g
 }
@@ -159,7 +165,54 @@ func (g *Gateway) Serve() error {
 	if g.plainLn != nil {
 		go g.accept(g.plainLn, true)
 	}
+	go g.dialLoop()
+	if g.ln == nil {
+		<-g.stop
+		return nil
+	}
 	return g.accept(g.ln, false)
+}
+
+// dialLoop keeps a connection open to every agent in DialAgents, retrying every 10 s.
+func (g *Gateway) dialLoop() {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		g.mu.Lock()
+		var todo [][2]string
+		for id, addr := range g.cfg.DialAgents {
+			if a := g.agents[id]; (a != nil && a.Connected) || g.dialing[id] {
+				continue
+			}
+			g.dialing[id] = true
+			todo = append(todo, [2]string{id, addr})
+		}
+		g.mu.Unlock()
+		for _, d := range todo {
+			id, addr := d[0], d[1]
+			g.conns.Add(1)
+			go func() {
+				defer g.conns.Done()
+				defer func() { g.mu.Lock(); delete(g.dialing, id); g.mu.Unlock() }()
+				c, err := net.DialTimeout("tcp", addr, 5*time.Second)
+				if err != nil {
+					return
+				}
+				select {
+				case <-g.stop:
+					c.Close()
+					return
+				default:
+				}
+				g.handle(c, true)
+			}()
+		}
+		select {
+		case <-g.stop:
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func (g *Gateway) accept(ln net.Listener, plain bool) error {
@@ -182,6 +235,11 @@ func (g *Gateway) accept(ln net.Listener, plain bool) error {
 // Close stops the listener, disconnects agents and waits for their handlers to finish.
 func (g *Gateway) Close() error {
 	var err error
+	select {
+	case <-g.stop:
+	default:
+		close(g.stop)
+	}
 	if g.ln != nil {
 		err = g.ln.Close()
 	}
@@ -462,9 +520,9 @@ func writeMsg(c net.Conn, mu *sync.Mutex, m msg) error {
 
 // SetAgents replaces the allowed agents (id -> secret) and LAN token agents (id -> IP).
 // Takes effect at each agent's next login; agents removed here are disconnected now.
-func (g *Gateway) SetAgents(agents, plain map[string]string) {
+func (g *Gateway) SetAgents(agents, plain, dial map[string]string) {
 	g.mu.Lock()
-	g.cfg.Agents, g.cfg.PlainAgents = agents, plain
+	g.cfg.Agents, g.cfg.PlainAgents, g.cfg.DialAgents = agents, plain, dial
 	var drop []net.Conn
 	for id, a := range g.agents {
 		if _, ok := agents[id]; !ok && a.conn != nil {

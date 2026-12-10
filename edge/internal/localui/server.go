@@ -40,6 +40,7 @@ type Backend interface {
 	Unpair() error
 	AddController(id, ip string) (map[string]any, error)
 	RemoveController(id string) error
+	SetControllerDial(id string, port int) error
 	Settings() map[string]any
 	SaveSettings(map[string]any) error
 	Logs(n int) []string
@@ -182,6 +183,13 @@ func (s *Server) Handler() http.Handler {
 			return nil, err
 		}
 		return s.Backend.AddController(strings.TrimSpace(b.ID), strings.TrimSpace(b.IP))
+	}))
+	mux.HandleFunc("PUT /api/controllers/{id}/dial", a(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var b struct{ Port int }
+		if err := decode(r, &b); err != nil {
+			return nil, err
+		}
+		return nil, s.Backend.SetControllerDial(r.PathValue("id"), b.Port)
 	}))
 	mux.HandleFunc("DELETE /api/controllers/{id}", a(func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, s.Backend.RemoveController(r.PathValue("id"))

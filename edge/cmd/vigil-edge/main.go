@@ -30,7 +30,7 @@ import (
 	"github.com/pixora/vigil/edge/internal/uplink"
 )
 
-const version = "0.6.0"
+const version = "0.6.1"
 
 func main() {
 	if len(os.Args) > 1 {

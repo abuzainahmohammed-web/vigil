@@ -76,6 +76,9 @@ func (c *config) defaults() {
 	if c.Controllers.PlainAgents == nil {
 		c.Controllers.PlainAgents = map[string]string{}
 	}
+	if c.Controllers.DialAgents == nil {
+		c.Controllers.DialAgents = map[string]string{}
+	}
 	if c.Scan.IntervalMin == 0 {
 		c.Scan.IntervalMin = 30
 	}
@@ -104,6 +107,7 @@ func (s *cfgStore) update(fn func(c *config) error) error {
 	next := s.c
 	next.Controllers.Agents = cloneMap(s.c.Controllers.Agents)
 	next.Controllers.PlainAgents = cloneMap(s.c.Controllers.PlainAgents)
+	next.Controllers.DialAgents = cloneMap(s.c.Controllers.DialAgents)
 	next.Devices = append([]engine.DeviceConfig(nil), s.c.Devices...)
 	if err := fn(&next); err != nil {
 		return err
