@@ -7,7 +7,7 @@ export function normalizeHealth(h: Record<string, unknown> | undefined): Record<
   const cpuText = typeof h.cpuLoad === 'string' ? h.cpuLoad : '';
   const idle = cpuText.match(/(\d+(?:\.\d+)?)%\s*idle/i);
   if (idle) { out.cpu = Math.round((100 - Number(idle[1])) * 10) / 10; raw.cpuLoad = cpuText; delete out.cpuLoad; }
-  else if (/^\s*\d+(\.\d+)?\s*%?\s*$/.test(cpuText)) { out.cpu = Number(cpuText.replace('%', '')); delete out.cpuLoad; }
+  else if (/^\s*\d+(\.\d+)?\s*%?\s*$/.test(cpuText)) out.cpu = Number(cpuText.replace('%', ''));
   const mem = cpuText.match(/Mem:\s*(\d+)K used,\s*(\d+)K free/i);
   if (mem) {
     const used = Number(mem[1]), free = Number(mem[2]);
