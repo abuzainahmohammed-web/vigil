@@ -9,8 +9,9 @@ import { ingest, type Batch } from './ingest.ts';
 import { escalate, defaultSender, vapid, getSetting, setSetting, mailSettings, type MailSettings, type Sender, type Step } from './escalation.ts';
 import { security, weekOf, hashPassword, checkPassword, passwordProblem, usernameFrom, createInvite, findInvite, issuePin, checkPin, weeklyPins, newSession, sessionPerson, renew, locked, failed, cleared, sha, type Security } from './auth.ts';
 import { type Smtp, type Graph } from './notify.ts';
+import { attachAgents, enrolAgent, rotateAgentSecret, removeAgent, AGENT_PATH } from './agents.ts';
 
-export interface Options { dbPath: string; adminToken: string; settings?: Partial<Settings>; sender?: Sender; escalateMs?: number }
+export interface Options { dbPath: string; adminToken: string; settings?: Partial<Settings>; sender?: Sender; escalateMs?: number; agentHeartbeat?: number }
 
 export interface Actor { id: string; name: string; role: string; username?: string; mustChange?: boolean }
 const MANAGERS = new Set(['admin', 'manager', 'supervisor']);
@@ -139,7 +140,7 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
       if (m === 'GET' && path === '/api/status') {
         const site = url.searchParams.get('site') ?? undefined;
         const devices = db.prepare(`SELECT COUNT(*) total, SUM(online = 1) online FROM devices`).get() as { total: number; online: number };
-        const edges = db.prepare(`SELECT COUNT(*) total, SUM(last_seen > ?) live FROM edges`)
+        const edges = db.prepare(`SELECT COUNT(*) total, SUM(last_seen > ?) live FROM edges WHERE kind = 'edge'`)
           .get(new Date(Date.now() - s.edgeSilentMinutes * 60_000).toISOString()) as { total: number; live: number };
         return send(res, 200, { header: headerStatus(db, site), devices, edges, time: now() });
       }
@@ -153,8 +154,38 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
         return send(res, 201, { id: b.id });
       }
       if (m === 'GET' && path === '/api/edges') {
-        const rows = db.prepare(`SELECT e.id, e.site_id, s.name site_name, e.last_seen, e.version, e.created_at, e.info FROM edges e LEFT JOIN sites s ON s.id = e.site_id ORDER BY e.id`).all() as Record<string, unknown>[];
+        const rows = db.prepare(`SELECT e.id, e.site_id, s.name site_name, e.last_seen, e.version, e.created_at, e.info FROM edges e LEFT JOIN sites s ON s.id = e.site_id WHERE e.kind = 'edge' ORDER BY e.id`).all() as Record<string, unknown>[];
         return send(res, 200, rows.map((r) => ({ ...r, info: JSON.parse(String(r.info || '{}')) })));
+      }
+      if (m === 'GET' && path === '/api/agents') {
+        const rows = db.prepare(`SELECT a.id, a.site_id, s.name site_name, a.created_at, e.last_seen, e.info, c.connected, c.health
+          FROM cloud_agents a LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN edges e ON e.id = 'cloud-' || a.id
+          LEFT JOIN controllers c ON c.id = 'cloud-' || a.id || ':' || a.id ORDER BY a.id`).all() as Record<string, unknown>[];
+        const live = new Set(hub.connected());
+        return send(res, 200, rows.map((r) => ({ ...r, info: JSON.parse(String(r.info || '{}')), health: JSON.parse(String(r.health || '{}')), connected: live.has(String(r.id)) })));
+      }
+      if (m === 'POST' && path === '/api/agents') {
+        manager();
+        const b = (await body(req)) as { id?: string; site?: string };
+        if (!b.id || !b.site) throw new HttpError(400, 'id and site are required');
+        let secret: string;
+        try { secret = enrolAgent(db, b.id.trim().toLowerCase(), b.site); } catch (e) { throw new HttpError(400, (e as Error).message); }
+        audit(db, actor, 'agent.enrol', { id: b.id, site: b.site });
+        return send(res, 201, { id: b.id.trim().toLowerCase(), secret, path: AGENT_PATH, url: lastSeenUrl ? lastSeenUrl.replace(/^http/, 'ws') + AGENT_PATH : '' });
+      }
+      const ag = path.match(/^\/api\/agents\/([a-z0-9._-]+)(\/secret)?$/);
+      if (ag && m === 'POST' && ag[2]) {
+        manager();
+        let secret: string;
+        try { secret = rotateAgentSecret(db, ag[1]); } catch (e) { throw new HttpError(404, (e as Error).message); }
+        audit(db, actor, 'agent.secret_rotate', { id: ag[1] });
+        return send(res, 200, { id: ag[1], secret });
+      }
+      if (ag && m === 'DELETE' && !ag[2]) {
+        manager();
+        removeAgent(db, ag[1]);
+        audit(db, actor, 'agent.remove', { id: ag[1] });
+        return send(res, 200, { ok: true });
       }
       if (m === 'POST' && path === '/api/edges/pairing') {
         manager();
@@ -616,7 +647,8 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
     }
   }
 
-  return { server, db, stop: () => { clearInterval(timer); clearInterval(escTimer); server.close(); db.close(); } };
+  const hub = attachAgents(server, db, s, { heartbeat: opts.agentHeartbeat });
+  return { server, db, stop: () => { clearInterval(timer); clearInterval(escTimer); hub.stop(); server.close(); db.close(); } };
 }
 
 const escHtml = (v: string) => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));

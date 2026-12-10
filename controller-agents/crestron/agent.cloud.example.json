@@ -1,0 +1,9 @@
+{
+  // Straight to the VIGIL cloud: copy to /user/vigil/agent.json on the processor.
+  // The dashboard (Edges & controllers -> Connect processor to cloud) makes this file for you.
+  "CloudUrl": "wss://<dashboard address>/v1/agent",
+  "AgentId": "rmc4-lab-cloud",
+  "Secret": "<secret shown once by the dashboard>",
+  "Model": "RMC4",
+  "SeqFile": "/user/vigil/seq.txt"
+}

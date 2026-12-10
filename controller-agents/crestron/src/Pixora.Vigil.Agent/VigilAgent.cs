@@ -4,14 +4,21 @@
 // This file uses only standard .NET so it can be unit-tested off the processor.
 // Crestron-specific glue (health, program start) lives in Pixora.Vigil.Crestron.
 //
-// STATUS: written against the protocol and verified against the Go edge's protocol
-// tests, but NOT yet compiled or run on a Crestron processor. IPS programmers must build
-// it with Visual Studio + the Crestron SDK and test on a CP4/MC4/VC-4 before field use.
+// Two transports:
+//   * TCP (+TLS) to a VIGIL edge on the same site      (EdgeHost / EdgePort)
+//   * WebSocket over HTTPS straight to the VIGIL cloud  (CloudUrl = wss://<platform>/v1/agent)
+// The messages are identical; over WebSocket each message is one text frame.
+//
+// STATUS: written against the protocol and verified against the Go edge's and the
+// platform's protocol tests, but NOT yet compiled or run on a Crestron processor. IPS
+// programmers must build it with Visual Studio + the Crestron SDK and test on a
+// CP4/MC4/RMC4/VC-4 before field use.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.WebSockets;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -19,6 +26,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,6 +35,10 @@ namespace Pixora.Vigil.Agent
     /// <summary>Settings an integrator fills in (from program parameters or a config file).</summary>
     public sealed class VigilAgentSettings
     {
+        /// <summary>wss://…/v1/agent to connect straight to the VIGIL cloud. When set, EdgeHost is not used.</summary>
+        public string CloudUrl { get; set; } = "";
+        /// <summary>Lab only: accept any HTTPS certificate on CloudUrl (for processors with an outdated certificate store).</summary>
+        public bool SkipCertCheck { get; set; }
         public string EdgeHost { get; set; } = "";
         public int EdgePort { get; set; } = 47800;
         public string AgentId { get; set; } = "";
@@ -37,10 +49,13 @@ namespace Pixora.Vigil.Agent
         public string Platform { get; set; } = "crestron";
         public string Model { get; set; } = "";
         public string Firmware { get; set; } = "";
-        public string AgentVersion { get; set; } = "0.1.0";
+        public string AgentVersion { get; set; } = "0.2.0";
         /// <summary>File that keeps the sequence counter across reboots, e.g. /user/vigil/seq.txt.</summary>
         public string SeqFile { get; set; } = "";
         public int MaxBuffered { get; set; } = 2000;
+
+        /// <summary>File these settings came from; CloudUrl and Secret are re-read from it before each reconnect.</summary>
+        [JsonIgnore] public string SourceFile { get; set; } = "";
 
         /// <summary>
         /// Loads settings from a JSON file (e.g. /user/vigil/agent.json) so the secret is never
@@ -50,7 +65,9 @@ namespace Pixora.Vigil.Agent
         {
             var s = JsonSerializer.Deserialize<VigilAgentSettings>(File.ReadAllText(path),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            return s ?? throw new InvalidDataException("empty VIGIL agent settings file");
+            if (s == null) throw new InvalidDataException("empty VIGIL agent settings file");
+            s.SourceFile = path;
+            return s;
         }
     }
 
@@ -76,6 +93,9 @@ namespace Pixora.Vigil.Agent
         private long _seq;
         private Stream _stream;
         private TcpClient _tcp;
+        private ClientWebSocket _ws;
+        private Task<WebSocketReceiveResult> _pendingWs;
+        private readonly MemoryStream _wsMsg = new MemoryStream();
         private Thread _thread;
         private volatile bool _running;
         private int _heartbeatSec = 30;
@@ -94,8 +114,8 @@ namespace Pixora.Vigil.Agent
         public VigilAgent(VigilAgentSettings settings)
         {
             _s = settings ?? throw new ArgumentNullException(nameof(settings));
-            if (string.IsNullOrEmpty(_s.AgentId) || string.IsNullOrEmpty(_s.Secret) || string.IsNullOrEmpty(_s.EdgeHost))
-                throw new ArgumentException("EdgeHost, AgentId and Secret are required");
+            if (string.IsNullOrEmpty(_s.AgentId) || string.IsNullOrEmpty(_s.Secret) || (string.IsNullOrEmpty(_s.EdgeHost) && string.IsNullOrEmpty(_s.CloudUrl)))
+                throw new ArgumentException("AgentId, Secret and either CloudUrl or EdgeHost are required");
             _seq = LoadSeq();
         }
 
@@ -195,21 +215,48 @@ namespace Pixora.Vigil.Agent
             }
         }
 
+        private string Target => string.IsNullOrEmpty(_s.CloudUrl) ? _s.EdgeHost : _s.CloudUrl;
+
+        private void ReloadSettings()
+        {
+            if (string.IsNullOrEmpty(_s.SourceFile)) return;
+            try
+            {
+                var f = VigilAgentSettings.FromFile(_s.SourceFile);
+                if (!string.IsNullOrEmpty(f.CloudUrl)) _s.CloudUrl = f.CloudUrl;
+                if (!string.IsNullOrEmpty(f.Secret)) _s.Secret = f.Secret;
+                _s.SkipCertCheck = f.SkipCertCheck;
+            }
+            catch (Exception ex) { Log("VIGIL agent: could not re-read " + _s.SourceFile + ": " + ex.Message); }
+        }
+
         private void Connect()
         {
-            _tcp = new TcpClient { NoDelay = true, SendTimeout = 5000 };
-            _tcp.Connect(_s.EdgeHost, _s.EdgePort);
-            Stream stream = _tcp.GetStream();
-            if (_s.UseTls)
+            ReloadSettings();
+            if (!string.IsNullOrEmpty(_s.CloudUrl))
             {
-                var ssl = new SslStream(stream, false, ValidateCert);
-                ssl.AuthenticateAsClient(_s.EdgeHost);
-                stream = ssl;
+                _ws = new ClientWebSocket();
+                _ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+                if (_s.SkipCertCheck) _ws.Options.RemoteCertificateValidationCallback = (o, c, ch, e) => true;
+                using (var cts = new CancellationTokenSource(15000))
+                    _ws.ConnectAsync(new Uri(_s.CloudUrl), cts.Token).GetAwaiter().GetResult();
             }
-            _stream = stream;
+            else
+            {
+                _tcp = new TcpClient { NoDelay = true, SendTimeout = 5000 };
+                _tcp.Connect(_s.EdgeHost, _s.EdgePort);
+                Stream stream = _tcp.GetStream();
+                if (_s.UseTls)
+                {
+                    var ssl = new SslStream(stream, false, ValidateCert);
+                    ssl.AuthenticateAsClient(_s.EdgeHost);
+                    stream = ssl;
+                }
+                _stream = stream;
+            }
 
             var challenge = ReadMessage(15000);
-            if ((string)challenge?["t"] != "challenge") throw new IOException("edge did not send a challenge");
+            if ((string)challenge?["t"] != "challenge") throw new IOException("VIGIL did not send a challenge");
             var nonce = (string)challenge["nonce"];
             using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(_s.Secret)))
             {
@@ -222,12 +269,12 @@ namespace Pixora.Vigil.Agent
             }
             var welcome = ReadMessage(15000);
             if ((string)welcome?["t"] != "welcome")
-                throw new IOException("edge refused the agent: " + welcome?.ToJsonString());
+                throw new IOException("VIGIL refused the agent: " + welcome?.ToJsonString());
 
             _heartbeatSec = (int?)welcome["hb"] ?? 30;
             var lastSeq = (long?)welcome["lastSeq"] ?? 0;
             Connected = true;
-            Log("VIGIL agent connected to " + _s.EdgeHost);
+            Log("VIGIL agent connected to " + Target);
 
             // Drop what the edge already has, replay the rest, then refresh device list.
             List<JsonObject> replay;
@@ -276,7 +323,7 @@ namespace Pixora.Vigil.Agent
                         TrySend(new JsonObject { ["t"] = "pong" });
                         break;
                     case "error":
-                        throw new IOException("edge error: " + (string)m["code"]);
+                        throw new IOException("VIGIL error: " + (string)m["code"]);
                 }
             }
         }
@@ -309,13 +356,29 @@ namespace Pixora.Vigil.Agent
                 if (_rx.Length > 65536) throw new IOException("line too long");
                 var remaining = (int)(deadline - DateTime.UtcNow).TotalMilliseconds;
                 if (remaining <= 0) return null;
+                if (_ws != null)
+                {
+                    if (_pendingWs == null) _pendingWs = _ws.ReceiveAsync(new ArraySegment<byte>(_rxBuf), CancellationToken.None);
+                    if (!_pendingWs.Wait(remaining)) return null;
+                    var res = _pendingWs.Result;
+                    _pendingWs = null;
+                    if (res.MessageType == WebSocketMessageType.Close) throw new IOException("cloud closed the connection");
+                    _wsMsg.Write(_rxBuf, 0, res.Count);
+                    if (_wsMsg.Length > 65536) throw new IOException("message too long");
+                    if (res.EndOfMessage)
+                    {
+                        _rx.Append(Encoding.UTF8.GetString(_wsMsg.GetBuffer(), 0, (int)_wsMsg.Length)).Append('\n');
+                        _wsMsg.SetLength(0);
+                    }
+                    continue;
+                }
                 // One outstanding read at a time; waiting on it with a timeout keeps SslStream
                 // healthy (a socket-level read timeout can leave an SslStream unusable).
                 if (_pendingRead == null) _pendingRead = _stream.ReadAsync(_rxBuf, 0, _rxBuf.Length);
                 if (!_pendingRead.Wait(remaining)) return null;
                 var n = _pendingRead.Result;
                 _pendingRead = null;
-                if (n == 0) throw new IOException("edge closed the connection");
+                if (n == 0) throw new IOException("VIGIL closed the connection");
                 _rx.Append(Encoding.UTF8.GetString(_rxBuf, 0, n));
             }
         }
@@ -324,8 +387,19 @@ namespace Pixora.Vigil.Agent
 
         private void WriteRaw(JsonObject m)
         {
-            var bytes = Encoding.UTF8.GetBytes(m.ToJsonString() + "\n");
-            lock (_writeLock) { _stream.Write(bytes, 0, bytes.Length); _stream.Flush(); }
+            lock (_writeLock)
+            {
+                if (_ws != null)
+                {
+                    var json = Encoding.UTF8.GetBytes(m.ToJsonString());
+                    if (!_ws.SendAsync(new ArraySegment<byte>(json), WebSocketMessageType.Text, true, CancellationToken.None).Wait(10000))
+                        throw new IOException("send timed out");
+                    return;
+                }
+                var bytes = Encoding.UTF8.GetBytes(m.ToJsonString() + "\n");
+                _stream.Write(bytes, 0, bytes.Length);
+                _stream.Flush();
+            }
         }
 
         private void TrySend(JsonObject m)
@@ -339,7 +413,9 @@ namespace Pixora.Vigil.Agent
             Connected = false;
             try { _stream?.Dispose(); } catch { }
             try { _tcp?.Close(); } catch { }
+            try { _ws?.Abort(); _ws?.Dispose(); } catch { }
             _stream = null; _tcp = null; _pendingRead = null;
+            _ws = null; _pendingWs = null; _wsMsg.SetLength(0);
             _rx.Clear();
         }
 

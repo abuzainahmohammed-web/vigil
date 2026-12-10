@@ -326,7 +326,7 @@ tr:hover td { background: rgba(255,255,255,.015); }
       <!-- ===== INFRA ===== -->
       <section data-view="infra" hidden>
         <div class="pagehead"><div><h1>Edges &amp; controllers</h1><p>The on-site VIGIL edge units and the control processors running the VIGIL agent.</p></div>
-          <div class="tools"><button class="primary mgr" id="addEdge">Add edge</button></div></div>
+          <div class="tools"><button class="mgr" id="addAgent">Connect processor to cloud</button><button class="primary mgr" id="addEdge">Add edge</button></div></div>
         <div class="grid g-2"><div class="panel"><h2>Edge units</h2><div id="edgeList"></div></div><div class="panel"><h2>Control processors</h2><div id="ctlList"></div></div></div>
       </section>
 
@@ -394,7 +394,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const store = { get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
 let token = store.get('vigilToken') || sessionStorage.getItem('vigilToken') || '';
 let refreshSecret = store.get('vigilRefresh');
-const S = { tab: 'overview', me: null, status: null, alerts: [], allAlerts: null, devices: [], ctls: [], disc: [], edges: [], stats: null, people: [], policies: [], notif: [], sites: [],
+const S = { tab: 'overview', me: null, status: null, alerts: [], allAlerts: null, devices: [], ctls: [], agents: [], disc: [], edges: [], stats: null, people: [], policies: [], notif: [], sites: [],
   classF: 'All', dq: '', list: false, discF: 'all', alertF: 'active' };
 const MANAGER = () => S.me && ['admin', 'manager', 'supervisor'].includes(S.me.role);
 
@@ -646,10 +646,19 @@ function infraList(compact) {
       : `${esc(i.hostname || '')}${(i.ips || []).length ? ' · ' + esc(i.ips.join(', ')) : ''} · site ${esc(e.site_name || e.site_id)} · v${esc(e.version || '?')}${up ? ' · up ' + up : ''}<br>${i.devices != null ? `${i.devicesOnline}/${i.devices} devices online · ${i.controllersConnected || 0}/${i.controllers || 0} control systems · ` : ''}last scan ${ago(i.lastScan && !String(i.lastScan).startsWith('0001') ? i.lastScan : null)} · seen ${ago(e.last_seen)}`;
     return `<div class="alertrow"><div class="art">${art('edge', 48, !!live)}</div><div class="t"><b>${esc(e.id)}</b><span class="dim">${detail}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Live' : 'Silent'}</span>${compact ? '' : `<button class="sm mgr" data-scanedge="${esc(e.id)}">Scan</button><button class="sm danger mgr" data-rmedge="${esc(e.id)}">Remove</button>`}</div>`;
   });
+  const direct = new Map((S.agents || []).map((a) => [a.id, a]));
   const ctls = S.ctls.map((c) => {
     const h = c.health || {};
-    return `<div class="alertrow"><div class="art">${art('controller', 48, c.connected)}</div><div class="t"><b>${esc(c.agent)}</b><span class="dim">${esc([h.model, h.firmware, h.cpuLoad && 'CPU ' + h.cpuLoad].filter(Boolean).join(' · ') || 'via ' + c.edge_id)} · ${ago(c.last_seen)}</span></div><span class="sev ${c.connected ? 'ok' : 'critical'}">${c.connected ? 'Connected' : 'Disconnected'}</span></div>`;
+    const a = c.edge_id === 'cloud-' + c.agent ? direct.get(c.agent) : null;
+    const live = a ? a.connected : c.connected;
+    const via = a ? `direct to cloud${a.info && a.info.ip ? ' from ' + esc(a.info.ip) : ''}` : 'via ' + esc(c.edge_id);
+    const model = a && a.info ? [a.info.model, a.info.firmware].filter(Boolean).join(' · ') : '';
+    return `<div class="alertrow"><div class="art">${art('controller', 48, live)}</div><div class="t"><b>${esc(c.agent)}</b><span class="dim">${esc([model || h.model, !model && h.firmware, h.cpuLoad && 'CPU ' + h.cpuLoad].filter(Boolean).join(' · '))}${model || h.model ? ' · ' : ''}${via} · ${ago(c.last_seen)}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Connected' : 'Disconnected'}</span>${a && !compact ? `<button class="sm mgr" data-agrot="${esc(a.id)}">New secret</button><button class="sm danger mgr" data-agrm="${esc(a.id)}">Remove</button>` : ''}</div>`;
   });
+  for (const a of S.agents || []) {
+    if (S.ctls.some((c) => c.agent === a.id && c.edge_id === 'cloud-' + a.id)) continue;
+    ctls.push(`<div class="alertrow"><div class="art">${art('controller', 48, false)}</div><div class="t"><b>${esc(a.id)}</b><span class="dim">direct to cloud · site ${esc(a.site_name || a.site_id)} · waiting for the processor to connect</span></div><span class="sev unknown">Not connected yet</span>${compact ? '' : `<button class="sm mgr" data-agrot="${esc(a.id)}">New secret</button><button class="sm danger mgr" data-agrm="${esc(a.id)}">Remove</button>`}</div>`);
+  }
   if (compact) return [...edges, ...ctls].join('') || '<div class="empty">No edge has reported yet.</div>';
   $('edgeList').innerHTML = edges.join('') || '<div class="empty">No edges.</div>';
   $('ctlList').innerHTML = ctls.join('') || '<div class="empty">No control processor has connected yet. Load the VIGIL agent on the processor (Crestron, Q-SYS, Extron, AMX, Control4, RTI).</div>';
@@ -767,10 +776,10 @@ async function refresh() {
   if (busy) return; busy = true;
   try {
     const g = (p) => api('GET', p).catch(() => []);
-    const [status, alerts, devices, ctls, disc, edges, stats, people, policies, notif, sites] = await Promise.all([
+    const [status, alerts, devices, ctls, disc, edges, stats, people, policies, notif, sites, agents] = await Promise.all([
       api('GET', '/api/status'), g('/api/alerts'), g('/api/devices'), g('/api/controllers'), g('/api/discovery'), g('/api/edges'), api('GET', '/api/stats').catch(() => null),
-      g('/api/people'), g('/api/policies'), g('/api/notifications'), g('/api/sites')]);
-    Object.assign(S, { status, alerts, devices, ctls, disc, edges, stats, people, policies, notif, sites });
+      g('/api/people'), g('/api/policies'), g('/api/notifications'), g('/api/sites'), g('/api/agents')]);
+    Object.assign(S, { status, alerts, devices, ctls, disc, edges, stats, people, policies, notif, sites, agents });
     if (S.tab === 'alerts' && S.alertF === 'all') S.allAlerts = await api('GET', '/api/alerts?status=all');
     renderAll();
   } catch (e) { if (e.message !== 'signed out') console.error(e); }
@@ -917,6 +926,34 @@ function edgePairing() {
   });
 }
 
+function agentFile(id, secret) {
+  const url = location.origin.replace(/^http/, 'ws') + '/v1/agent';
+  return JSON.stringify({ CloudUrl: url, AgentId: id, Secret: secret, Model: 'RMC4', SeqFile: '/user/vigil/seq.txt' }, null, 2);
+}
+function showAgentSecret(id, secret, isNew) {
+  const file = agentFile(id, secret);
+  modal(`<h3>${isNew ? 'Processor enrolled' : 'New secret'}: ${esc(id)}</h3>
+    <p class="muted" style="margin-top:0">Save this as <span class="mono">agent.json</span> and copy it to the processor's <span class="mono">/user/vigil/</span> folder (Toolbox → File Manager), then restart the program. <b>The secret is shown only now.</b>${isNew ? '' : ' The old secret stops working immediately.'}</p>
+    <textarea id="agFile" readonly style="width:100%;height:150px;font:12px ui-monospace,Consolas,monospace">${esc(file)}</textarea>
+    <p class="dim">The address points at this dashboard. The free lab link changes when the lab PC restarts: then edit <span class="mono">CloudUrl</span> in the file on the processor (the agent re-reads it before each reconnect).</p>
+    <div class="actions"><button id="agDl">Download agent.json</button><button id="agCp">Copy</button><button class="primary" data-close>Done</button></div>`, () => {
+    $('agCp').onclick = async () => { try { await navigator.clipboard.writeText(file); } catch { $('agFile').select(); document.execCommand('copy'); } toast('Copied'); };
+    $('agDl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([file], { type: 'application/json' })); a.download = 'agent.json'; a.click(); };
+  });
+}
+function agentEnrol() {
+  modal(`<h3>Connect a control processor to the cloud</h3>
+    <p class="muted" style="margin-top:0">For a processor with no VIGIL edge on its network. It runs the VIGIL C# agent and connects out to this dashboard over an encrypted WebSocket (HTTPS port 443): no inbound ports at the site.</p>
+    <div class="formgrid"><div><label>Processor ID</label><input id="agId" placeholder="rmc4-lab" value="rmc4-lab-cloud"></div>
+      <div><label>Site</label><select id="agSite">${S.sites.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></div></div>
+    <div class="actions"><button data-close>Cancel</button><button class="primary" id="agGo" ${S.sites.length ? '' : 'disabled'}>Enrol processor</button></div>`, () => {
+    $('agGo').onclick = async () => {
+      try { const r = await api('POST', '/api/agents', { id: $('agId').value.trim(), site: $('agSite').value }); refresh(); showAgentSecret(r.id, r.secret, true); }
+      catch (e) { toast(e.message); }
+    };
+  });
+}
+
 function deviceEdit(d) {
   modal(`<h3>Edit ${esc(d.name || d.device_ref)}</h3><div class="formgrid">
     <div><label>Name</label><input id="deName" value="${esc(d.name || '')}"></div><div><label>Room</label><input id="deRoom" value="${esc(d.room || '')}"></div>
@@ -977,6 +1014,9 @@ document.addEventListener('click', async (ev) => {
       return;
     }
     if (t.id === 'addEdge') return edgePairing();
+    if (t.id === 'addAgent') return agentEnrol();
+    if (t.dataset.agrot) { if (confirmInline(t, 'Old secret stops. Sure?')) { const r = await api('POST', `/api/agents/${encodeURIComponent(t.dataset.agrot)}/secret`); showAgentSecret(r.id, r.secret, false); } return; }
+    if (t.dataset.agrm) { if (confirmInline(t, 'Remove processor?')) { await api('DELETE', '/api/agents/' + encodeURIComponent(t.dataset.agrm)); toast('Processor removed: it can no longer connect'); refresh(); } return; }
     if (t.dataset.scanedge) { await api('POST', '/api/commands', { edge: t.dataset.scanedge, device: 'edge', action: 'discovery.scan' }); return toast('Scan started on ' + t.dataset.scanedge); }
     if (t.dataset.rmedge) { if (confirmInline(t, 'Remove edge?')) { await api('DELETE', '/api/edges/' + encodeURIComponent(t.dataset.rmedge)); toast('Edge removed: it can no longer send data'); refresh(); } return; }
     if (t.dataset.devedit) return deviceEdit(devById(t.dataset.devedit));

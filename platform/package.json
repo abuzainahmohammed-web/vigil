@@ -7,6 +7,6 @@
   "engines": { "node": ">=22.18" },
   "scripts": {
     "start": "node --no-warnings src/main.ts serve",
-    "test": "node --no-warnings --test test/platform.test.ts test/notify.test.ts test/pair.test.ts test/auth.test.ts"
+    "test": "node --no-warnings --test test/platform.test.ts test/notify.test.ts test/pair.test.ts test/auth.test.ts test/agents.test.ts"
   }
 }

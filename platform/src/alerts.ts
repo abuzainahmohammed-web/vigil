@@ -94,11 +94,13 @@ export function applyRules(db: DB, s: Settings, edge: string, site: string, devi
 // Time-based rules, run every 30 s: silent edges, long outages.
 export function evaluate(db: DB, s: Settings): void {
   const silentBefore = new Date(Date.now() - s.edgeSilentMinutes * 60_000).toISOString();
-  const silent = db.prepare('SELECT id, site_id, last_seen FROM edges WHERE last_seen IS NOT NULL AND last_seen < ?')
-    .all(silentBefore) as { id: string; site_id: string; last_seen: string }[];
+  const silent = db.prepare('SELECT id, site_id, last_seen, kind FROM edges WHERE last_seen IS NOT NULL AND last_seen < ?')
+    .all(silentBefore) as { id: string; site_id: string; last_seen: string; kind: string }[];
   for (const e of silent) {
     openAlert(db, { edge: e.id, site: e.site_id, device: e.id, code: 'edge.silent', severity: 'critical',
-      message: `No data from edge since ${e.last_seen}: site may be offline (edge keeps monitoring and will catch up)` });
+      message: e.kind === 'agent'
+        ? `No data from control processor ${e.id.replace(/^cloud-/, '')} since ${e.last_seen}: it is offline or cannot reach the cloud`
+        : `No data from edge since ${e.last_seen}: site may be offline (edge keeps monitoring and will catch up)` });
   }
   const escalateBefore = new Date(Date.now() - s.offlineCriticalMinutes * 60_000).toISOString();
   db.prepare(`UPDATE alerts SET severity = 'critical', updated_at = ?

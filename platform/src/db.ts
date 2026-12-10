@@ -180,6 +180,16 @@ CREATE TABLE IF NOT EXISTS weekly_pins (
   PRIMARY KEY (person_id, week)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Controller agents that connect straight to the cloud (no edge on their network).
+-- The secret is kept because the platform must compute HMAC(secret, nonce) to check a login.
+CREATE TABLE IF NOT EXISTS cloud_agents (
+  id TEXT PRIMARY KEY,
+  site_id TEXT NOT NULL REFERENCES sites(id),
+  secret TEXT NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
 `;
 
 export function openDB(path: string): DB {
@@ -202,6 +212,7 @@ export function openDB(path: string): DB {
   const polcols = (db.prepare('PRAGMA table_info(policies)').all() as { name: string }[]).map((c) => c.name);
   if (!polcols.includes('rooms')) db.exec(`ALTER TABLE policies ADD COLUMN rooms TEXT NOT NULL DEFAULT '[]'`);
   if (!ecols.includes('info')) db.exec(`ALTER TABLE edges ADD COLUMN info TEXT NOT NULL DEFAULT '{}'`);
+  if (!ecols.includes('kind')) db.exec(`ALTER TABLE edges ADD COLUMN kind TEXT NOT NULL DEFAULT 'edge'`);
   return db;
 }
 
