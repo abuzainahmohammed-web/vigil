@@ -169,10 +169,13 @@ namespace Pixora.Vigil.Agent
 
         // ---------- internals ----------
 
+        // JsonNode.DeepClone() only exists from .NET 8; 4-Series processors run .NET 6.
+        private static JsonNode Clone(JsonNode n) => JsonNode.Parse(n.ToJsonString());
+
         private void SendDevices()
         {
             JsonArray list;
-            lock (_lock) list = new JsonArray(_devices.Values.Select(d => (JsonNode)d.DeepClone()).ToArray());
+            lock (_lock) list = new JsonArray(_devices.Values.Select(d => Clone(d)).ToArray());
             Enqueue(new JsonObject { ["t"] = "devices", ["list"] = list });
         }
 
@@ -281,7 +284,7 @@ namespace Pixora.Vigil.Agent
             lock (_lock)
             {
                 while (_buffer.First != null && _buffer.First.Value.Seq <= lastSeq) _buffer.RemoveFirst();
-                replay = _buffer.Select(b => (JsonObject)b.Msg.DeepClone()).ToList();
+                replay = _buffer.Select(b => (JsonObject)Clone(b.Msg)).ToList();
             }
             foreach (var m in replay) { m["replay"] = true; WriteRaw(m); }
             SendDevices();
