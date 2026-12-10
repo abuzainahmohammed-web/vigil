@@ -1,6 +1,7 @@
 // Ingest: stores records from an edge, keeps the device registry current, and runs alert rules.
 import { type DB, now } from './db.ts';
 import { applyRules, resolveAlert, type IncomingRecord, type Settings } from './alerts.ts';
+import { normalizeHealth } from './health.ts';
 
 export interface Batch { edge: string; version?: string; records: IncomingRecord[] }
 
@@ -39,11 +40,11 @@ export function ingest(db: DB, s: Settings, edge: { id: string; site_id: string 
           }
           if (r.source?.startsWith('controller:')) {
             const agent = r.source.slice('controller:'.length);
-            upsertController(db, edge.id, agent, { health: r.data ?? {}, connected: 1, lastSeen: time });
+            upsertController(db, edge.id, agent, { health: normalizeHealth(r.data as Record<string, unknown>), connected: 1, lastSeen: time });
           }
           break;
         case 'event':
-          if (r.source === 'edge' && r.code === 'device.removed' && deviceId) {
+          if ((r.source === 'edge' || r.source?.startsWith('controller:')) && r.code === 'device.removed' && deviceId) {
             db.prepare('DELETE FROM devices WHERE id = ?').run(deviceId);
             db.prepare(`UPDATE alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE device = ? AND status != 'resolved'`).run(time, time, deviceId);
             db.prepare('DELETE FROM records WHERE device = ? AND kind != ?').run(deviceId, 'event');

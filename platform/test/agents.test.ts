@@ -78,11 +78,38 @@ test('a controller agent connects straight to the cloud over WebSocket', async (
     ws.send(JSON.stringify({ t: 'state', seq: 4, ts: Date.now(), dev: 'room', dp: { power: 'on' } }));
     await waitFor(async () => (await call('GET', `/api/commands/${c.json.id}`)).json.status === 'ok', 'command ok');
 
+    // Network scan from the processor: identified in the cloud with the device database.
+    ws.send(JSON.stringify({ t: 'discovery', seq: 5, ts: Date.now(), scope: '192.168.1.0/24', list: [
+      { ip: '192.168.1.44', openPorts: [41794, 80], details: { httpTitle: 'Crestron Web Page' } },
+      { ip: '192.168.1.60', openPorts: [1515] },
+      { ip: '192.168.1.70', mac: '00:10:7f:12:34:56', openPorts: [] },
+    ] }));
+    ws.send(JSON.stringify({ t: 'hb', seq: 6, ts: Date.now(), health: { cpuLoad: 'Mem: 600000K used, 400000K free\r\nCPU:   2% usr   2% sys   0% nic  95% idle', uptime: 'The system has been running for 2 days, 3 hours, 4 minutes' } }));
+    await waitFor(async () => (await call('GET', '/api/discovery')).json.length === 3, 'discovery');
+    const disc = (await call('GET', '/api/discovery')).json;
+    const cp = disc.find((x: any) => x.ip === '192.168.1.44');
+    assert.equal(cp.vendor, 'Crestron');
+    assert.equal(cp.type, 'controller');
+    assert.equal(cp.driver, 'agent.presence');
+    assert.equal(cp.edge, 'cloud-rmc4-cloud');
+    assert.equal(disc.find((x: any) => x.ip === '192.168.1.60').type, 'display');
+    assert.equal(disc.find((x: any) => x.ip === '192.168.1.70').vendor, 'Crestron', 'brand from the MAC registry');
+    await waitFor(async () => (await call('GET', '/api/controllers')).json[0].health.cpu === 5, 'health');
+    const hh = (await call('GET', '/api/controllers')).json[0].health;
+    assert.equal(hh.memUsedPct, 60);
+    assert.equal(hh.uptimeSec, 2 * 86400 + 3 * 3600 + 4 * 60);
+
+    // Adding a found device: the agent registers it, then removing it deletes it in the cloud.
+    ws.send(JSON.stringify({ t: 'devices', seq: 7, ts: Date.now(), list: [{ id: 'room', name: 'Lab room', class: 'Room' }, { id: 'disc-192-168-1-60', name: 'Display', class: 'Display', host: '192.168.1.60' }] }));
+    await waitFor(async () => (await call('GET', '/api/discovery')).json.find((x: any) => x.ip === '192.168.1.60').adopted, 'adopted');
+    ws.send(JSON.stringify({ t: 'event', seq: 8, ts: Date.now(), dev: 'disc-192-168-1-60', sev: 'info', code: 'device.removed', msg: 'removed' }));
+    await waitFor(async () => !(await call('GET', '/api/devices')).json.some((d: any) => d.device_ref === 'rmc4-cloud/disc-192-168-1-60'), 'removed');
+
     // A replayed duplicate is ignored; reconnect gets lastSeq.
     ws.close();
     await waitFor(async () => !(await call('GET', '/api/agents')).json[0].connected, 'disconnect');
     const again = await connect('rmc4-cloud', en.json.secret);
-    assert.equal(again.first.lastSeq, 4);
+    assert.equal(again.first.lastSeq, 8);
     again.ws.close();
 
     // Rotating the secret locks out the old one.

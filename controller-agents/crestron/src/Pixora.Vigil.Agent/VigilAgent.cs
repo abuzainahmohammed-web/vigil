@@ -49,7 +49,7 @@ namespace Pixora.Vigil.Agent
         public string Platform { get; set; } = "crestron";
         public string Model { get; set; } = "";
         public string Firmware { get; set; } = "";
-        public string AgentVersion { get; set; } = "0.2.0";
+        public string AgentVersion { get; set; } = "0.3.0";
         /// <summary>File that keeps the sequence counter across reboots, e.g. /user/vigil/seq.txt.</summary>
         public string SeqFile { get; set; } = "";
         public int MaxBuffered { get; set; } = 2000;
@@ -151,6 +151,29 @@ namespace Pixora.Vigil.Agent
             }
             SendDevices();
         }
+
+        /// <summary>Declare a device from a full description (id, name, class, room, host, type, vendor, model, driver).</summary>
+        public void RegisterDevice(JsonObject device)
+        {
+            var id = (string)device["id"];
+            if (string.IsNullOrEmpty(id)) throw new ArgumentException("device id missing");
+            lock (_lock) _devices[id] = device;
+            SendDevices();
+        }
+
+        /// <summary>Stop reporting a device; VIGIL removes it and its open alerts.</summary>
+        public void UnregisterDevice(string id)
+        {
+            bool had;
+            lock (_lock) had = _devices.Remove(id);
+            if (!had) return;
+            SendDevices();
+            PublishEvent(id, "info", "device.removed", "removed from monitoring");
+        }
+
+        /// <summary>Send the result of a network scan; VIGIL identifies each address.</summary>
+        public void PublishDiscovery(string scope, JsonArray list) =>
+            Enqueue(new JsonObject { ["t"] = "discovery", ["scope"] = scope, ["list"] = list });
 
         /// <summary>Publish changed data points, e.g. power=on, input=hdmi2 (see contracts/capabilities.json).</summary>
         public void PublishState(string device, IDictionary<string, object> points)

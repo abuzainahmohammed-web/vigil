@@ -637,6 +637,23 @@ function renderDiscovery() {
   }).join('') || '<div class="empty panel" style="grid-column:1/-1">Nothing in this view.</div>';
 }
 
+// Live state of a processor's own ports (relays, digital inputs, COM, IR), from the devices its agent reports.
+function portStrip(edge, agent) {
+  const list = S.devices.filter((d) => d.edge_id === edge && String(d.device_ref).startsWith(agent + '/port-'))
+    .sort((a, b) => String(a.device_ref).localeCompare(String(b.device_ref), undefined, { numeric: true }));
+  if (!list.length) return '';
+  const chip = (d) => {
+    const p = d.points || {};
+    const st = String(p.state ?? (p.registered === false ? 'not registered' : 'ready'));
+    const on = ['closed', 'on', 'high', 'active'].includes(st);
+    const col = d.online === false ? '#64748B' : on ? '#22D3EE' : '#94A3B8';
+    const extra = d.class === 'Serial port' ? ` · ${p.settings || ''}${p.rxBytes ? ' · rx ' + p.rxBytes + ' B' : ''}` : '';
+    return `<span data-dev="${esc(d.id)}" title="${esc(d.class || '')}" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid ${on ? '#155E75' : '#1E3A5F'};border-radius:999px;background:${on ? '#083344' : '#0B1626'};font-size:12px">
+      <i style="width:8px;height:8px;border-radius:50%;background:${col};box-shadow:${on ? '0 0 8px ' + col : 'none'}"></i><b style="font-weight:600">${esc(d.name || d.device_ref)}</b><span class="dim">${esc(st)}${esc(extra)}</span></span>`;
+  };
+  return `<div style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0 60px">${list.map(chip).join('')}</div>`;
+}
+
 function infraList(compact) {
   const edges = S.edges.map((e) => {
     const live = e.last_seen && Date.now() - Date.parse(e.last_seen) < 5 * 60_000;
@@ -653,7 +670,10 @@ function infraList(compact) {
     const live = a ? a.connected : c.connected;
     const via = a ? `direct to cloud${a.info && a.info.ip ? ' from ' + esc(a.info.ip) : ''}` : 'via ' + esc(c.edge_id);
     const model = a && a.info ? [a.info.model, a.info.firmware].filter(Boolean).join(' · ') : '';
-    return `<div class="alertrow"><div class="art">${art('controller', 48, live)}</div><div class="t"><b>${esc(c.agent)}</b><span class="dim">${esc([model || h.model, !model && h.firmware, h.cpuLoad && 'CPU ' + h.cpuLoad].filter(Boolean).join(' · '))}${model || h.model ? ' · ' : ''}${via} · ${ago(c.last_seen)}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Connected' : 'Disconnected'}</span>${a && !compact ? `<button class="sm mgr" data-agrot="${esc(a.id)}">New secret</button><button class="sm danger mgr" data-agrm="${esc(a.id)}">Remove</button>` : ''}</div>`;
+    const up = h.uptimeSec ? (h.uptimeSec > 86400 ? Math.floor(h.uptimeSec / 86400) + ' d' : Math.floor(h.uptimeSec / 3600) + ' h ' + Math.floor(h.uptimeSec % 3600 / 60) + ' min') : '';
+    const stats = [h.cpu != null && 'CPU ' + h.cpu + '%', h.memUsedPct != null && 'memory ' + h.memUsedPct + '%', up && 'up ' + up].filter(Boolean).join(' · ');
+    const ports = compact ? '' : portStrip(c.edge_id, c.agent);
+    return `<div class="alertrow" style="flex-wrap:wrap"><div class="art">${art('controller', 48, live)}</div><div class="t"><b>${esc(c.agent)}</b><span class="dim">${esc([model || h.model, !model && h.firmware].filter(Boolean).join(' · '))}${model || h.model ? ' · ' : ''}${via} · ${ago(c.last_seen)}${stats ? '<br>' + esc(stats) : ''}</span></div><span class="sev ${live ? 'ok' : 'critical'}">${live ? 'Connected' : 'Disconnected'}</span>${a && !compact ? `<button class="sm primary mgr" data-agscan="${esc(a.id)}" ${live ? '' : 'disabled'}>Scan network</button><button class="sm mgr" data-agrot="${esc(a.id)}">New secret</button><button class="sm danger mgr" data-agrm="${esc(a.id)}">Remove</button>` : ''}${ports}</div>`;
   });
   for (const a of S.agents || []) {
     if (S.ctls.some((c) => c.agent === a.id && c.edge_id === 'cloud-' + a.id)) continue;
@@ -884,11 +904,13 @@ async function deviceDrawer(id) {
   const s = streamOf(d);
   const pts = Object.entries(d.points || {});
   const al = S.alerts.filter((a) => a.device === id);
-  const canPower = (['display', 'projector', 'videowall'].includes(VigilArt.kindOf(d)) && d.source === 'driver') || String(d.source).startsWith('controller:');
+  const canPower = (['display', 'projector', 'videowall'].includes(VigilArt.kindOf(d)) && d.source === 'driver') || (String(d.source).startsWith('controller:') && !String(d.device_ref).includes('/port-') && !String(d.device_ref).includes('/disc-'));
   $('modalRoot').innerHTML = `<div class="scrim" id="scrim" style="padding:0;justify-content:flex-end"></div><div class="drawer">
     <div class="hero"><button class="sm ghost x" data-close>✕</button>${art(d, 220)}<h2 style="margin:6px 0 2px">${esc(d.name || d.device_ref)}</h2>
       <div class="mono" style="color:#A9C4EA">${esc(devIp(d) || 'no IP')}</div><div style="margin-top:8px;display:flex;gap:6px;justify-content:center">${statusSev(d)}${s ? `<span class="sev ${s === 'live' ? 'ok' : s === 'down' ? 'critical' : 'unknown'}"><span class="livedot ${s}"></span> stream ${s}</span>` : ''}</div></div>
     ${d.source === 'driver' ? `<div class="sec" style="display:flex;gap:8px"><button class="sm" data-devedit="${esc(d.id)}">Edit name, room or address</button><button class="sm danger" data-devrm="${esc(d.id)}">Remove from monitoring</button></div>` : ''}
+    ${String(d.device_ref).includes('/disc-') ? `<div class="sec" style="display:flex;gap:8px"><span class="dim" style="align-self:center">Watched by ${esc(String(d.source).replace('controller:', ''))}</span><button class="sm danger" data-devrm="${esc(d.id)}">Remove from monitoring</button></div>` : ''}
+    ${d.class === 'Relay' ? `<div class="sec" style="display:flex;gap:8px"><button class="primary" data-cmd="relay.close" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Close relay</button><button data-cmd="relay.open" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Open relay</button><button data-cmd="relay.pulse" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Pulse 1 s</button></div>` : ''}
     ${canPower ? `<div class="sec" style="display:flex;gap:8px"><button class="primary" data-cmd="power.on" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power on</button><button data-cmd="power.off" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power off</button></div>` : ''}
     <div class="sec"><div class="kv"><div>Room</div><div>${esc(d.room || '—')}</div><div>Type</div><div>${esc(d.class || '—')}</div><div>Make</div><div>${esc([d.vendor, d.model].filter(Boolean).join(' ') || '—')}</div>
       <div>Driver</div><div class="mono">${esc(d.driver || d.source)}</div><div>Edge</div><div class="mono">${esc(d.edge_id)}</div><div>Last seen</div><div>${ago(d.last_seen)}</div></div></div>
@@ -972,6 +994,7 @@ async function trail(alertId) {
   modal(`<h3>Escalation trail · alert #${alertId}</h3><table><tr><th>When</th><th>Level</th><th>Person</th><th>Channel</th><th>Result</th></tr>${rows.map((n) => `<tr><td class="dim">${new Date(n.time).toLocaleString()}</td><td>${n.level >= 0 ? n.level + 1 : 'resolved'}</td><td>${esc(n.person || n.person_id)}</td><td>${n.channel}</td><td><span class="sev ${n.status === 'sent' ? 'ok' : n.status === 'failed' ? 'critical' : 'unknown'}">${esc(n.status)}</span> <span class="dim">${esc(n.detail || '')}</span></td></tr>`).join('')}</table><div class="actions"><button class="primary" data-close>Close</button></div>`);
 }
 
+const CMD_LABEL = { 'power.on': 'Power on', 'power.off': 'Power off', 'relay.close': 'Closing relay', 'relay.open': 'Opening relay', 'relay.pulse': 'Pulsing relay' };
 async function runCommand(edge, device, action, args, label) {
   const q = await api('POST', '/api/commands', { edge, device, action, args });
   toast(`${label}…`);
@@ -1002,7 +1025,7 @@ document.addEventListener('click', async (ev) => {
     if (t.dataset.ack) { await api('POST', `/api/alerts/${t.dataset.ack}/ack`); toast('Acknowledged: escalation stopped'); return refresh(); }
     if (t.dataset.res) { await api('POST', `/api/alerts/${t.dataset.res}/resolve`); toast('Resolved'); return refresh(); }
     if (t.dataset.trail) return trail(t.dataset.trail);
-    if (t.dataset.cmd) return runCommand(t.dataset.edge, t.dataset.dev, t.dataset.cmd, undefined, `${t.dataset.cmd === 'power.on' ? 'Power on' : 'Power off'}`);
+    if (t.dataset.cmd) return runCommand(t.dataset.edge, t.dataset.dev, t.dataset.cmd, undefined, CMD_LABEL[t.dataset.cmd] || t.dataset.cmd);
     if (t.dataset.dev) return deviceDrawer(t.dataset.dev);
     if (t.dataset.room) { S.tab = 'devices'; S.dq = t.dataset.room === 'Unassigned' ? '' : t.dataset.room; $('dq').value = S.dq; document.querySelector('.nav[data-tab=devices]').click(); return; }
     if (t.dataset.cf) { S.classF = t.dataset.cf; return renderDevices(); }
@@ -1015,6 +1038,7 @@ document.addEventListener('click', async (ev) => {
     }
     if (t.id === 'addEdge') return edgePairing();
     if (t.id === 'addAgent') return agentEnrol();
+    if (t.dataset.agscan) { await api('POST', '/api/commands', { edge: 'cloud-' + t.dataset.agscan, device: 'agent', action: 'discovery.scan' }); return toast(`${t.dataset.agscan} is scanning its network: results appear under Search in about a minute`); }
     if (t.dataset.agrot) { if (confirmInline(t, 'Old secret stops. Sure?')) { const r = await api('POST', `/api/agents/${encodeURIComponent(t.dataset.agrot)}/secret`); showAgentSecret(r.id, r.secret, false); } return; }
     if (t.dataset.agrm) { if (confirmInline(t, 'Remove processor?')) { await api('DELETE', '/api/agents/' + encodeURIComponent(t.dataset.agrm)); toast('Processor removed: it can no longer connect'); refresh(); } return; }
     if (t.dataset.scanedge) { await api('POST', '/api/commands', { edge: t.dataset.scanedge, device: 'edge', action: 'discovery.scan' }); return toast('Scan started on ' + t.dataset.scanedge); }
