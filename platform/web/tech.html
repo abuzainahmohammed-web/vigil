@@ -9,7 +9,8 @@
 <meta name="apple-mobile-web-app-title" content="VIGIL">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
-<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <title>VIGIL Technician</title>
 <style>
   :root { --bg:#070B12; --card:#0F1622; --card2:#141D2C; --line:#1F2A3C; --text:#E6EDF7; --mute:#8193AD; --blue:#3B82F6; --green:#22C55E; --amber:#F59E0B; --red:#EF4444; }
@@ -67,6 +68,13 @@
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + env(safe-area-inset-bottom)); background: #1E293B; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 9; box-shadow: 0 6px 30px rgba(0,0,0,.5); }
   .devrow { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
   .devrow .n { flex: 1; min-width: 0; }
+  .ports { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
+  .port { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.02); }
+  .port .dot { width: 10px; height: 10px; border-radius: 50%; background: #64748B; flex: none; }
+  .port .dot.on { background: #22D3EE; box-shadow: 0 0 10px #22D3EE; }
+  .port .n { flex: 1; min-width: 0; }
+  .port .n b { display: block; font-size: 14px; }
+  .port button { padding: 8px 12px; font-size: 13px; }
   .devrow .n b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flash { animation: flash 1s ease-in-out 3; }
   @keyframes flash { 50% { background: #3B1111; } }
@@ -104,6 +112,7 @@
       <div id="alertList"></div>
     </section>
     <section class="view" id="v-devices" hidden>
+      <div id="ctlList"></div>
       <input id="q" placeholder="Search devices, rooms, IPs" style="margin-bottom:10px">
       <div id="devList"></div>
     </section>
@@ -187,6 +196,46 @@ function renderDevices() {
     || '<div class="empty">No devices.</div>';
 }
 
+// Control processors: their own ports (relays, inputs, COM, IR) and room controls, live.
+function renderControls() {
+  const groups = {};
+  for (const d of devices) {
+    const src = String(d.source || '');
+    if (!src.startsWith('controller:')) continue;
+    const ref = String(d.device_ref || '');
+    if (ref.includes('/disc-')) continue;
+    (groups[src.slice(11)] ||= []).push(d);
+  }
+  const btn = (d, action, label, primary) => `<button class="${primary ? 'primary' : ''}" data-cmd="${action}" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">${label}</button>`;
+  $('ctlList').innerHTML = Object.entries(groups).map(([agent, list]) => {
+    list.sort((a, b) => String(a.device_ref).localeCompare(String(b.device_ref), undefined, { numeric: true }));
+    const rows = list.map((d) => {
+      const p = d.points || {};
+      const isPort = String(d.device_ref).includes('/port-');
+      const st = isPort ? String(p.state ?? 'ready') : (p.power ? 'power ' + p.power : (d.online ? 'online' : 'unknown'));
+      const on = ['closed', 'on', 'power on'].includes(st);
+      const ctl = d.class === 'Relay' ? btn(d, 'relay.close', 'Close', true) + btn(d, 'relay.open', 'Open') + btn(d, 'relay.pulse', 'Pulse')
+        : !isPort ? btn(d, 'power.on', 'On', true) + btn(d, 'power.off', 'Off') : '';
+      return `<div class="port"><span class="dot ${on ? 'on' : ''}"></span><div class="n"><b>${esc(d.name || d.device_ref)}</b><span class="muted">${esc(d.class || '')} · ${esc(st)}</span></div>${ctl}</div>`;
+    }).join('');
+    return `<div class="tile"><h2 style="margin:0">${esc(agent)}</h2><div class="muted">Control processor · tap to control</div><div class="ports">${rows}</div></div>`;
+  }).join('');
+}
+
+async function runCmd(edge, device, action, label) {
+  try {
+    const r = await api('/api/commands', 'POST', { edge, device, action });
+    toast(label + '…');
+    for (let i = 0; i < 30; i++) {
+      await new Promise((ok) => setTimeout(ok, 500));
+      const c = await api('/api/commands/' + r.id);
+      if (c.status === 'ok') { toast(label + ': done'); refresh(); return; }
+      if (c.status === 'failed') { toast(label + ' failed: ' + (c.result || 'no reason given')); return; }
+    }
+    toast(label + ': no answer yet, the processor may be offline');
+  } catch (e) { toast(e.message); }
+}
+
 async function refresh() {
   try {
     const [st, al, dv] = await Promise.all([api('/api/status'), api(filter === 'all' ? '/api/alerts?status=all' : '/api/alerts'), api('/api/devices')]);
@@ -200,7 +249,7 @@ async function refresh() {
     const open = alerts.filter((a) => a.status === 'open').length;
     $('navBadge').hidden = !open; $('navBadge').textContent = open;
     if (navigator.setAppBadge) navigator.setAppBadge(open).catch(() => {});
-    renderAlerts(); renderDevices();
+    renderAlerts(); renderDevices(); renderControls();
   } catch (e) { if (token) toast(e.message); }
 }
 
@@ -214,6 +263,11 @@ document.addEventListener('click', async (e) => {
     filter = t.dataset.f;
     document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b === t));
     refresh();
+  } else if (t.dataset.cmd) {
+    const labels = { 'relay.close': 'Closing relay', 'relay.open': 'Opening relay', 'relay.pulse': 'Pulsing relay', 'power.on': 'Power on', 'power.off': 'Power off' };
+    t.disabled = true;
+    await runCmd(t.dataset.edge, t.dataset.dev, t.dataset.cmd, labels[t.dataset.cmd] || t.dataset.cmd);
+    t.disabled = false;
   } else if (t.dataset.ack || t.dataset.res) {
     t.disabled = true;
     try {

@@ -49,7 +49,7 @@ namespace Pixora.Vigil.Agent
         public string Platform { get; set; } = "crestron";
         public string Model { get; set; } = "";
         public string Firmware { get; set; } = "";
-        public string AgentVersion { get; set; } = "0.3.0";
+        public string AgentVersion { get; set; } = "0.4.0";
         /// <summary>File that keeps the sequence counter across reboots, e.g. /user/vigil/seq.txt.</summary>
         public string SeqFile { get; set; } = "";
         public int MaxBuffered { get; set; } = 2000;

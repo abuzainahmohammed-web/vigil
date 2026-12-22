@@ -28,6 +28,11 @@ const STATIC: Record<string, [string, string]> = {
   '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  // PNG icons: Android shows notification and home-screen icons only as PNG (SVG gives a white box).
+  '/icon-192.png': ['icon-192.png', 'image/png'],
+  '/icon-512.png': ['icon-512.png', 'image/png'],
+  '/icon-maskable-512.png': ['icon-maskable-512.png', 'image/png'],
+  '/badge-96.png': ['badge-96.png', 'image/png'],
   '/devices.js': ['devices.js', 'text/javascript; charset=utf-8'],
   '/qr.js': ['qr.js', 'text/javascript; charset=utf-8'],
 };

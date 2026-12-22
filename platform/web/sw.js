@@ -22,8 +22,9 @@ self.addEventListener('push', (e) => {
     tag: d.tag || 'vigil',
     renotify: true,
     requireInteraction: critical,
-    icon: '/icon.svg',
-    badge: '/icon.svg',
+    // Android needs PNGs: a colour icon, and a white-on-transparent badge for the status bar.
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
     vibrate: critical ? [300, 120, 300, 120, 600] : [200],
     data: { url: d.url || '/tech', alertId: d.alertId },
     actions: d.alertId && d.severity !== 'resolved' ? [{ action: 'ack', title: 'Acknowledge' }, { action: 'open', title: 'Open' }] : [],
@@ -41,7 +42,7 @@ self.addEventListener('notificationclick', (e) => {
     e.waitUntil(caches.open('vigil').then((c) => c.match(TOKEN_KEY)).then((r) => r ? r.text() : '').then((tok) =>
       fetch(`/api/alerts/${alertId}/ack`, { method: 'POST', headers: { authorization: 'Bearer ' + tok } })
     ).then((r) => self.registration.showNotification(r.ok ? 'Acknowledged' : 'Could not acknowledge', {
-      body: r.ok ? 'Escalation stopped for this alert.' : 'Open the app and try again.', tag: 'vigil-ack', icon: '/icon.svg' })));
+      body: r.ok ? 'Escalation stopped for this alert.' : 'Open the app and try again.', tag: 'vigil-ack', icon: '/icon-192.png', badge: '/badge-96.png' })));
     return;
   }
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
