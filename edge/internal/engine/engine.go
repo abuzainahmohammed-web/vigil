@@ -34,6 +34,8 @@ type DeviceConfig struct {
 	Type   string `json:"type,omitempty"`
 	Vendor string `json:"vendor,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// MAC address: on DHCP networks the edge follows the device when its IP changes.
+	MAC string `json:"mac,omitempty"`
 }
 
 // Device is a running device.
@@ -64,6 +66,7 @@ type Snapshot struct {
 	Class    string         `json:"class"`
 	Type     string         `json:"type,omitempty"`
 	Model    string         `json:"model,omitempty"`
+	MAC      string         `json:"mac,omitempty"`
 	Online   bool           `json:"online"`
 	LastSeen time.Time      `json:"lastSeen"`
 	Error    string         `json:"error,omitempty"`
@@ -310,7 +313,7 @@ func (d *Device) Snapshot() Snapshot {
 		class = discovery.TypeLabel(d.cfg.Type)
 	}
 	return Snapshot{ID: d.cfg.ID, Name: d.cfg.Name, Room: d.cfg.Room, Driver: d.drv.ID, Host: d.cfg.Host, Port: d.cfg.Port, Vendor: vendor,
-		Class: class, Type: d.cfg.Type, Model: d.cfg.Model, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
+		Class: class, Type: d.cfg.Type, Model: d.cfg.Model, MAC: d.cfg.MAC, Online: d.online, LastSeen: d.seen, Error: d.lastErr, Points: maps.Clone(d.points), Commands: cmds}
 }
 
 // Engine owns all driver-based devices on the site.

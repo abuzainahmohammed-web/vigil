@@ -2,10 +2,11 @@
 import { type DB, now } from './db.ts';
 import { applyRules, resolveAlert, type IncomingRecord, type Settings } from './alerts.ts';
 import { normalizeHealth } from './health.ts';
+import { classify, type Found } from './classify.ts';
 
 export interface Batch { edge: string; version?: string; records: IncomingRecord[] }
 
-interface DeviceMeta { id: string; name?: string; room?: string; class?: string; vendor?: string; model?: string; host?: string; port?: string; driver?: string; type?: string }
+interface DeviceMeta { id: string; name?: string; room?: string; class?: string; vendor?: string; model?: string; host?: string; port?: string; driver?: string; type?: string; mac?: string }
 
 export function ingest(db: DB, s: Settings, edge: { id: string; site_id: string }, batch: Batch): number {
   const t = now();
@@ -28,10 +29,15 @@ export function ingest(db: DB, s: Settings, edge: { id: string; site_id: string 
           upsertMeta(db, edge.id, r.source ?? 'driver', (r.data as DeviceMeta[]) ?? []);
           break;
         case 'discovery': {
-          const list = Array.isArray(r.data) ? (r.data as { ip?: string }[]) : [];
+          // The cloud identifies every result itself, with the latest device database.
+          const agent = !!r.source?.startsWith('controller:');
+          const list = Array.isArray(r.data) ? (r.data as Found[]) : [];
           const up = db.prepare(`INSERT INTO discovered(edge_id, ip, body, first_seen, last_seen) VALUES (?,?,?,?,?)
             ON CONFLICT(edge_id, ip) DO UPDATE SET body = excluded.body, last_seen = excluded.last_seen`);
-          for (const f of list) if (f?.ip) up.run(edge.id, f.ip, JSON.stringify(f), time, time);
+          for (const f of list.slice(0, 2048)) {
+            if (!f || typeof f.ip !== 'string') continue;
+            up.run(edge.id, f.ip, JSON.stringify(classify({ ...f, seenAt: f.seenAt ?? time }, { agent })), time, time);
+          }
           break;
         }
         case 'health':
@@ -84,6 +90,11 @@ function upsertState(db: DB, edge: string, id: string, ref: string, source: stri
   }
 }
 
+export function normMac(m?: string): string | null {
+  const h = String(m ?? '').toUpperCase().replace(/[^0-9A-F]/g, '');
+  return h.length === 12 ? h.match(/../g)!.join(':') : null;
+}
+
 function upsertMeta(db: DB, edge: string, source: string, list: DeviceMeta[]): void {
   const agent = source.startsWith('controller:') ? source.slice('controller:'.length) : undefined;
   for (const d of list) {
@@ -92,11 +103,11 @@ function upsertMeta(db: DB, edge: string, source: string, list: DeviceMeta[]): v
     const id = `${edge}:${ref}`;
     const exists = db.prepare('SELECT 1 FROM devices WHERE id = ?').get(id);
     if (exists) {
-      db.prepare('UPDATE devices SET name = ?, room = ?, class = ?, vendor = ?, model = ?, host = COALESCE(?, host), driver = COALESCE(?, driver), type = COALESCE(?, type) WHERE id = ?')
-        .run(d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, d.type || null, id);
+      db.prepare('UPDATE devices SET name = ?, room = ?, class = ?, vendor = ?, model = ?, host = COALESCE(?, host), driver = COALESCE(?, driver), type = COALESCE(?, type), mac = COALESCE(?, mac) WHERE id = ?')
+        .run(d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, d.type || null, normMac(d.mac), id);
     } else {
-      db.prepare(`INSERT INTO devices(id, edge_id, device_ref, source, name, room, class, vendor, model, host, driver, type) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id, edge, ref, source, d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, d.type || null);
+      db.prepare(`INSERT INTO devices(id, edge_id, device_ref, source, name, room, class, vendor, model, host, driver, type, mac) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, edge, ref, source, d.name ?? null, d.room ?? null, d.class ?? null, d.vendor ?? null, d.model ?? null, d.host || d.port || null, d.driver || null, d.type || null, normMac(d.mac));
     }
   }
 }

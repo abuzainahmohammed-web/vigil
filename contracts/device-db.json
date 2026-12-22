@@ -1,6 +1,6 @@
 {
  "$comment": "VIGIL initial device database. 'brands' turns a registered manufacturer name (IEEE OUI) or a name the device announces into a short brand, its usual device type and a group. 'rules' are checked in order and refine the type from ports, announced services and text (host name, model, web page title, SNMP description). Types are the picture keys used by the dashboard and the edge console.",
- "version": 1,
+ "version": 2,
  "types": {
   "display": "Display",
   "videowall": "Video wall / LED",
@@ -25,7 +25,14 @@
   "intercom": "Intercom / door station",
   "printer": "Printer",
   "lighting": "Lighting / shading",
-  "unknown": "Unidentified"
+  "unknown": "Unidentified",
+  "pbx": "IP phone system (PBX)",
+  "voip": "IP phone",
+  "wireless": "Wireless presentation",
+  "nas": "Network storage (NAS)",
+  "signage": "Digital signage player",
+  "android": "Android device (display / box)",
+  "streamer": "Media player / streaming box"
  },
  "brands": [
   {
@@ -204,7 +211,7 @@
   },
   {
    "brand": "Epson",
-   "match": "\\bEPSON\\b",
+   "match": "epson",
    "type": "projector",
    "group": "Displays"
   },
@@ -414,7 +421,7 @@
   },
   {
    "brand": "HP",
-   "match": "\\bHEWLETT PACKARD\\b|\\bHP INC\\b",
+   "match": "\\bhp\\b|hewlett|\\bhpe? ",
    "type": "computer",
    "group": "IT"
   },
@@ -425,14 +432,8 @@
    "group": "IT"
   },
   {
-   "brand": "Intel (PC network card)",
-   "match": "\\bINTEL CORP",
-   "type": "computer",
-   "group": "IT"
-  },
-  {
    "brand": "Microsoft",
-   "match": "\\bMICROSOFT\\b",
+   "match": "microsoft|surface hub",
    "type": "computer",
    "group": "IT"
   },
@@ -489,6 +490,372 @@
    "match": "\\bKYOCERA\\b",
    "type": "printer",
    "group": "IT"
+  },
+  {
+   "brand": "Yeastar",
+   "match": "yeastar",
+   "type": "pbx",
+   "group": "IT"
+  },
+  {
+   "brand": "Grandstream",
+   "match": "grandstream",
+   "type": "voip",
+   "group": "IT"
+  },
+  {
+   "brand": "Fanvil",
+   "match": "fanvil",
+   "type": "voip",
+   "group": "IT"
+  },
+  {
+   "brand": "Snom",
+   "match": "\\bsnom\\b",
+   "type": "voip",
+   "group": "IT"
+  },
+  {
+   "brand": "Avaya",
+   "match": "avaya",
+   "type": "voip",
+   "group": "IT"
+  },
+  {
+   "brand": "Mitel",
+   "match": "\\bmitel\\b",
+   "type": "voip",
+   "group": "IT"
+  },
+  {
+   "brand": "3CX",
+   "match": "\\b3cx\\b",
+   "type": "pbx",
+   "group": "IT"
+  },
+  {
+   "brand": "Synology",
+   "match": "synology|diskstation",
+   "type": "nas",
+   "group": "IT"
+  },
+  {
+   "brand": "QNAP",
+   "match": "\\bqnap\\b",
+   "type": "nas",
+   "group": "IT"
+  },
+  {
+   "brand": "Western Digital",
+   "match": "western digital|\\bwd ?my ?cloud",
+   "type": "nas",
+   "group": "IT"
+  },
+  {
+   "brand": "BrightSign",
+   "match": "brightsign",
+   "type": "signage",
+   "group": "Displays"
+  },
+  {
+   "brand": "Aten",
+   "match": "\\baten\\b",
+   "type": "matrix",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Black Box",
+   "match": "black ?box",
+   "type": "matrix",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Magewell",
+   "match": "magewell",
+   "type": "encoder",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "Teradek",
+   "match": "teradek",
+   "type": "encoder",
+   "group": "Control & AV"
+  },
+  {
+   "brand": "AVer",
+   "match": "\\baver\\b|aver information",
+   "type": "ptz",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Vaddio",
+   "match": "vaddio",
+   "type": "ptz",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "PTZOptics",
+   "match": "ptzoptics",
+   "type": "ptz",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Marshall",
+   "match": "marshall electronics",
+   "type": "ptz",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Huddly",
+   "match": "huddly",
+   "type": "camera",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Jabra",
+   "match": "\\bjabra\\b|gn audio",
+   "type": "videobar",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Zoom",
+   "match": "\\bzoom rooms?\\b|zoom video",
+   "type": "videobar",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Powersoft",
+   "match": "powersoft",
+   "type": "amp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Symetrix",
+   "match": "symetrix",
+   "type": "dsp",
+   "group": "Audio"
+  },
+  {
+   "brand": "ClearOne",
+   "match": "clearone",
+   "type": "dsp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Allen & Heath",
+   "match": "allen ?(&|and) ?heath",
+   "type": "dsp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Harman (Crown/JBL/BSS)",
+   "match": "harman|\\bcrown\\b|\\bbss\\b|\\bjbl\\b",
+   "type": "amp",
+   "group": "Audio"
+  },
+  {
+   "brand": "Televic",
+   "match": "televic",
+   "type": "microphone",
+   "group": "Audio"
+  },
+  {
+   "brand": "Bosch Audio",
+   "match": "bosch.*(dicentis|praesideo|plena)",
+   "type": "microphone",
+   "group": "Audio"
+  },
+  {
+   "brand": "Hisense",
+   "match": "hisense",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "TCL",
+   "match": "\\btcl\\b",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "iiyama",
+   "match": "iiyama",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "Vestel",
+   "match": "vestel",
+   "type": "display",
+   "group": "Displays"
+  },
+  {
+   "brand": "Leyard",
+   "match": "leyard",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Absen",
+   "match": "\\babsen\\b",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Unilumin",
+   "match": "unilumin",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Colorlight",
+   "match": "colorlight",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Brompton",
+   "match": "brompton",
+   "type": "videowall",
+   "group": "Displays"
+  },
+  {
+   "brand": "Barco ClickShare",
+   "match": "clickshare",
+   "type": "wireless",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Mersive",
+   "match": "mersive|solstice",
+   "type": "wireless",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Airtame",
+   "match": "airtame",
+   "type": "wireless",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "Kramer VIA",
+   "match": "kramer via|via campus|via go",
+   "type": "wireless",
+   "group": "Conferencing"
+  },
+  {
+   "brand": "D-Link",
+   "match": "d-link|dlink",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "H3C",
+   "match": "\\bh3c\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Ruijie",
+   "match": "ruijie|reyee",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Cambium",
+   "match": "cambium",
+   "type": "ap",
+   "group": "Network"
+  },
+  {
+   "brand": "Arista",
+   "match": "arista",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Extreme Networks",
+   "match": "extreme networks",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Palo Alto",
+   "match": "palo alto",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "Check Point",
+   "match": "check ?point",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "Tenda",
+   "match": "\\btenda\\b",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "Sophos",
+   "match": "sophos",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "SonicWall",
+   "match": "sonicwall",
+   "type": "router",
+   "group": "Network"
+  },
+  {
+   "brand": "Moxa",
+   "match": "\\bmoxa\\b",
+   "type": "switch",
+   "group": "Network"
+  },
+  {
+   "brand": "Roku",
+   "match": "\\broku\\b",
+   "type": "streamer",
+   "group": "Displays"
+  },
+  {
+   "brand": "Amazon",
+   "match": "amazon|fire ?tv",
+   "type": "streamer",
+   "group": "Displays"
+  },
+  {
+   "brand": "Nvidia",
+   "match": "nvidia|shield",
+   "type": "streamer",
+   "group": "Displays"
+  },
+  {
+   "brand": "Asus",
+   "match": "\\basus",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Acer",
+   "match": "\\bacer\\b",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "Supermicro",
+   "match": "supermicro",
+   "type": "computer",
+   "group": "IT"
+  },
+  {
+   "brand": "VMware",
+   "match": "vmware",
+   "type": "computer",
+   "group": "IT"
   }
  ],
  "rules": [
@@ -515,6 +882,11 @@
    "text": "nvx|dm-nvx|dmnvx"
   },
   {
+   "type": "wireless",
+   "brand": "Crestron",
+   "text": "airmedia|\\bam-[0-9]"
+  },
+  {
    "type": "videobar",
    "brand": "Crestron",
    "noPorts": true
@@ -525,20 +897,40 @@
    "text": "mxt|mxd|modero|touch"
   },
   {
+   "type": "pbx",
+   "text": "yeastar|\\b3cx\\b|freepbx|asterisk|elastix|issabel|\\bucm[0-9]|ip-?pbx|\\bpbx\\b"
+  },
+  {
+   "type": "voip",
+   "text": "\\bgxp[0-9]|\\bgrp2|\\bgxv|\\bsip-t[0-9]|\\bt[0-9]{2}[a-z]?\\b.*yealink|yealink.*\\bt[0-9]{2}|\\bvvx|\\bccx ?[0-9]|ip ?phone|voip"
+  },
+  {
+   "type": "wireless",
+   "text": "clickshare|airmedia|wepresent|solstice|airtame|via campus|via go|\\bcs-100|\\bcx-[0-9]{2}"
+  },
+  {
+   "type": "signage",
+   "text": "brightsign|signage|xibo|yodeck|screenly|\\bmagicinfo"
+  },
+  {
+   "type": "nas",
+   "text": "synology|diskstation|\\bqnap\\b|\\bnas\\b|readynas|my ?cloud"
+  },
+  {
    "type": "phone",
    "brand": "Samsung",
    "text": "android|galaxy|\\bsm-[a-z]"
   },
   {
-   "type": "phone",
+   "type": "display",
    "ports": [
-    5555
+    1515
    ]
   },
   {
    "type": "display",
    "ports": [
-    1515
+    9761
    ]
   },
   {
@@ -551,6 +943,17 @@
    "services": "pjlink"
   },
   {
+   "type": "projector",
+   "ports": [
+    4352
+   ],
+   "notText": "display|lcd|monitor"
+  },
+  {
+   "type": "projector",
+   "text": "projector|\\beb-[0-9]|\\bvpl-|powerlite|\\bpt-[a-z]{2}[0-9]|christie|\\bdlp\\b"
+  },
+  {
    "type": "dsp",
    "ports": [
     1710
@@ -558,7 +961,7 @@
   },
   {
    "type": "nvr",
-   "text": "\\bnvr\\b|\\bdvr\\b|recorder"
+   "text": "\\bnvr\\b|\\bdvr\\b|recorder|dvrdvs"
   },
   {
    "type": "ptz",
@@ -574,6 +977,10 @@
     554,
     37777
    ]
+  },
+  {
+   "type": "camera",
+   "text": "app-webs|ip ?cam|network camera|\\bipc\\b|hikvision|dahua"
   },
   {
    "type": "dsp",
@@ -611,8 +1018,7 @@
   },
   {
    "type": "printer",
-   "brand": "HP",
-   "text": "laserjet|officejet|deskjet|printer"
+   "text": "printer|print server|laserjet|officejet|deskjet|\\bmfp\\b|imagerunner|ecosys|workforce|ecotank|\\bl[0-9]{4} series"
   },
   {
    "type": "speaker",
@@ -621,12 +1027,22 @@
   },
   {
    "type": "display",
+   "text": "bravia|webos|tizen|smart ?tv|\\bqm[0-9]{2}|\\bqb[0-9]{2}|\\bqh[0-9]{2}|smart signage|commercial display"
+  },
+  {
+   "type": "display",
    "services": "_googlecast\\.|mediarenderer|_airplay\\.",
    "notBrand": "Apple"
   },
   {
+   "type": "android",
+   "ports": [
+    5555
+   ]
+  },
+  {
    "type": "ap",
-   "text": "access point|\\bunifi\\b|\\buap\\b"
+   "text": "access point|\\bunifi\\b|\\buap\\b|\\beap[0-9]{3}|aironet|instant on"
   },
   {
    "type": "switch",
@@ -634,8 +1050,12 @@
    "text": "switch|catalyst|procurve|ex[0-9]{4}"
   },
   {
+   "type": "switch",
+   "text": "\\bswitch\\b|catalyst|procurve|\\btl-sg|\\bgs[0-9]{3}|\\bsg[0-9]{3}|\\bjl[0-9]{3}|\\bcbs[0-9]{3}"
+  },
+  {
    "type": "router",
-   "text": "router|gateway|firewall|fortigate|routeros|archer"
+   "text": "router|gateway|firewall|fortigate|routeros|archer|\\bdeco\\b|usg|edgerouter|mikrotik"
   },
   {
    "type": "router",
@@ -657,6 +1077,48 @@
   {
    "type": "computer",
    "services": "_smb\\.|_workstation\\.|_device-info\\."
+  },
+  {
+   "type": "computer",
+   "text": "microsoft-iis|microsoft-httpapi|windows|\\bdesktop-[a-z0-9]|\\blaptop-[a-z0-9]"
+  },
+  {
+   "type": "computer",
+   "mac": "intel|lite-?on|azurewave|realtek|hon hai|foxconn|wistron|quanta|compal|pegatron|universal global scientific|cloud network technology"
   }
- ]
+ ],
+ "moduleMakers": "ampak|espressif|hon hai|foxconn|azurewave|murata|realtek|lite-?on|universal global scientific|quectel|silicon labs|texas instruments|microchip|tuya|wistron|pegatron|compal|quanta|askey|sercomm|gemtek|arcadyan|mitrastar|intel corporate|^intel|qualcomm|mediatek|broadcom|ralink|zte|chongqing|shenzhen|guangzhou|hangzhou|xiamen|sichuan|cloud network technology|private",
+ "software": "microsoft-iis|microsoft-httpapi|nginx|apache|lighttpd|boa/|goahead|mini_httpd|micro_httpd|jetty|node\\.js|express|openresty|caddy|cherokee|thttpd|uhttpd|webs$|rompager|allegro|embedthis|appweb|squid|envoy|cloudflare",
+ "enterprises": {
+  "9": "Cisco",
+  "11": "HP",
+  "2636": "Juniper",
+  "12356": "Fortinet",
+  "41112": "Ubiquiti",
+  "14988": "MikroTik",
+  "1248": "Epson",
+  "2435": "Brother",
+  "1602": "Canon",
+  "367": "Ricoh",
+  "253": "Xerox",
+  "1347": "Kyocera",
+  "4526": "Netgear",
+  "2011": "Huawei",
+  "890": "Zyxel",
+  "11863": "TP-Link",
+  "311": "Microsoft",
+  "6574": "Synology",
+  "24681": "QNAP",
+  "30065": "Arista",
+  "1916": "Extreme Networks",
+  "25461": "Palo Alto",
+  "14823": "HPE Aruba",
+  "674": "Dell",
+  "2620": "Check Point",
+  "8691": "Moxa",
+  "368": "Axis",
+  "25506": "H3C",
+  "171": "D-Link",
+  "43": "HPE Aruba"
+ }
 }

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/pixora/vigil/edge/internal/ctrlgw"
+	"github.com/pixora/vigil/edge/internal/discovery"
 	"github.com/pixora/vigil/edge/internal/engine"
 	"github.com/pixora/vigil/edge/internal/localui"
 	"github.com/pixora/vigil/edge/internal/model"
@@ -120,7 +121,17 @@ func run(path string) error {
 	}
 
 	a.disc = newDiscoveryRunner(a.sink, func() scanConfig { return a.cfg.get().Scan })
+	a.disc.onResult = func(found []discovery.Found) {
+		m := map[string]string{}
+		for _, f := range found {
+			if f.MAC != "" {
+				m[f.IP] = f.MAC
+			}
+		}
+		a.followMACs(m)
+	}
 	go a.disc.loop(ctx)
+	go every(ctx, 2*time.Minute, a.checkMoved)
 
 	a.cloud = &cloud{parent: ctx, st: records, do: a.dispatch}
 	a.cloud.start(cfg.Uplink)

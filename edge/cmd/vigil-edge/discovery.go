@@ -19,6 +19,7 @@ import (
 // discoveryRunner scans 15 s after start, then on the configured interval, and whenever asked.
 type discoveryRunner struct {
 	sink     model.Sink
+	onResult func([]discovery.Found) // called after each scan (DHCP follow-up)
 	settings func() scanConfig
 	now      chan []string
 
@@ -129,6 +130,9 @@ func (d *discoveryRunner) loop(ctx context.Context) {
 			log.Printf("discovery: %v", err)
 		} else {
 			d.sink.Put(model.Record{Kind: "discovery", Source: "edge", Data: found, Time: time.Now().UTC()})
+			if d.onResult != nil {
+				d.onResult(found)
+			}
 			log.Printf("discovery: %d devices in %s", len(found), time.Since(start).Round(time.Second))
 		}
 		iv := time.Duration(cfg.IntervalMin) * time.Minute

@@ -10,6 +10,7 @@ import { escalate, defaultSender, vapid, getSetting, setSetting, mailSettings, t
 import { security, weekOf, hashPassword, checkPassword, passwordProblem, usernameFrom, createInvite, findInvite, issuePin, checkPin, weeklyPins, newSession, sessionPerson, renew, locked, failed, cleared, sha, type Security } from './auth.ts';
 import { type Smtp, type Graph } from './notify.ts';
 import { attachAgents, enrolAgent, rotateAgentSecret, removeAgent, AGENT_PATH } from './agents.ts';
+import { classify } from './classify.ts';
 
 export interface Options { dbPath: string; adminToken: string; settings?: Partial<Settings>; sender?: Sender; escalateMs?: number; agentHeartbeat?: number }
 
@@ -245,10 +246,17 @@ export function startPlatform(opts: Options): { server: Server; db: DB; stop: ()
         return send(res, 200, rows.map((r) => ({ ...r, body: JSON.parse(r.body) })));
       }
       if (m === 'GET' && path === '/api/discovery') {
-        const rows = db.prepare(`SELECT d.edge_id, d.ip, d.body, d.first_seen, d.last_seen,
-            (SELECT COUNT(*) FROM devices v WHERE v.edge_id = d.edge_id AND (v.device_ref = 'disc-' || replace(d.ip, '.', '-') OR v.host = d.ip)) AS adopted
-          FROM discovered d ORDER BY d.edge_id, d.last_seen DESC`).all() as Record<string, unknown>[];
-        return send(res, 200, rows.map((r) => ({ ...JSON.parse(String(r.body)), edge: r.edge_id, firstSeen: r.first_seen, lastSeen: r.last_seen, adopted: Number(r.adopted) > 0 })));
+        // Identified again on every read, so database improvements show without a new scan.
+        const rows = db.prepare(`SELECT d.edge_id, d.ip, d.body, d.first_seen, d.last_seen, e.site_id, s.name AS site_name, e.kind,
+            (SELECT v.id FROM devices v WHERE v.edge_id = d.edge_id AND (v.device_ref LIKE '%disc-' || replace(d.ip, '.', '-') OR v.host = d.ip
+               OR (v.mac IS NOT NULL AND v.mac = upper(json_extract(d.body, '$.mac')))) LIMIT 1) AS adopted
+          FROM discovered d LEFT JOIN edges e ON e.id = d.edge_id LEFT JOIN sites s ON s.id = e.site_id
+          ORDER BY s.name, d.edge_id, d.last_seen DESC`).all() as Record<string, unknown>[];
+        return send(res, 200, rows.map((r) => ({
+          ...classify(JSON.parse(String(r.body)), { agent: r.kind === 'agent' }), edge: r.edge_id, site: r.site_id, siteName: r.site_name ?? r.site_id,
+          via: r.kind === 'agent' ? String(r.edge_id).replace(/^cloud-/, '') : r.edge_id, firstSeen: r.first_seen, lastSeen: r.last_seen,
+          adopted: !!r.adopted, adoptedAs: r.adopted ?? undefined,
+        })));
       }
       if (m === 'GET' && path === '/api/controllers') {
         const rows = db.prepare('SELECT * FROM controllers ORDER BY id').all() as Record<string, unknown>[];

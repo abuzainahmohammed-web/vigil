@@ -134,7 +134,11 @@ func TestDeviceDatabase(t *testing.T) {
 		{Found{MAC: "00:60:74:01:02:03", OpenPorts: []int{1710}}, "Q-SYS", "dsp"},
 		{Found{MAC: "00:05:A6:01:02:03", OpenPorts: []int{23, 80}}, "Extron", "matrix"},
 		{Found{IP: "x", OpenPorts: []int{9100}}, "", "printer"},
-		{Found{IP: "x", OpenPorts: []int{5555}}, "", "phone"},
+		{Found{IP: "x", OpenPorts: []int{5555}}, "", "android"},
+		{Found{MAC: "50:41:1C:0F:BE:FE", OpenPorts: []int{5555}}, "", "android"}, // AMPAK Wi-Fi module: not a brand
+		{Found{MAC: "C8:15:4E:00:F0:F0", OpenPorts: []int{80}, Details: map[string]string{"httpServer": "Microsoft-IIS/10.0"}}, "", "computer"},
+		{Found{MAC: "F4:B5:49:FD:C2:89", OpenPorts: []int{80}}, "Yeastar", "pbx"},
+		{Found{Services: []string{"snmp"}, Details: map[string]string{"sysObjectID": "1.3.6.1.4.1.9.1.2134"}}, "Cisco", "switch"},
 		{Found{MAC: "C4:42:68:01:02:03", Hostname: "TSW-1070-ABCD", OpenPorts: []int{80, 443}}, "Crestron", "touchpanel"},
 		{Found{IP: "x"}, "", "unknown"},
 	}

@@ -39,7 +39,7 @@ type app struct {
 func (a *app) publishDevices() {
 	var list []map[string]any
 	for _, d := range a.eng.Snapshots() {
-		list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor, "host": d.Host, "driver": d.Driver, "type": d.Type, "model": d.Model})
+		list = append(list, map[string]any{"id": d.ID, "name": d.Name, "room": d.Room, "class": d.Class, "vendor": d.Vendor, "host": d.Host, "driver": d.Driver, "type": d.Type, "model": d.Model, "mac": d.MAC})
 	}
 	if len(list) > 0 {
 		a.sink.Put(model.Record{Kind: "devices", Source: "driver", Data: list, Time: time.Now().UTC()})
@@ -57,6 +57,10 @@ func (a *app) driverFor(dc engine.DeviceConfig) (*driver.Driver, error) {
 func (a *app) AddDevice(dc engine.DeviceConfig) error {
 	if err := checkDevice(dc); err != nil {
 		return err
+	}
+	dc.MAC = normMAC(dc.MAC)
+	if dc.MAC == "" {
+		dc.MAC = a.macOf(dc.Host) // remember it, so the device is found again if DHCP moves it
 	}
 	drv, err := a.driverFor(dc)
 	if err != nil {
@@ -90,6 +94,10 @@ func (a *app) UpdateDevice(dc engine.DeviceConfig) error {
 	}
 	if dc.Type == "" {
 		dc.Type, dc.Vendor, dc.Model = old.Type, firstNonEmpty(dc.Vendor, old.Vendor), firstNonEmpty(dc.Model, old.Model)
+	}
+	dc.MAC = normMAC(firstNonEmpty(dc.MAC, old.MAC))
+	if dc.MAC == "" || dc.Host != old.Host {
+		dc.MAC = firstNonEmpty(a.macOf(dc.Host), dc.MAC)
 	}
 	if err := checkDevice(dc); err != nil {
 		return err

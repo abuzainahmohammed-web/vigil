@@ -18,7 +18,7 @@ import type { Duplex } from 'node:stream';
 import { type DB, now } from './db.ts';
 import { ingest } from './ingest.ts';
 import type { IncomingRecord, Settings } from './alerts.ts';
-import { classify, type Found } from './classify.ts';
+import type { Found } from './classify.ts';
 
 export const AGENT_PATH = '/v1/agent';
 const MAX_MSG = 64 * 1024;
@@ -203,7 +203,7 @@ export function attachAgents(server: Server, db: DB, s: Settings, opts: { heartb
           // A network scan made by the processor: identify each address with the device database.
           const list = (Array.isArray(m.list) ? m.list : []) as Found[];
           const found = list.filter((f) => f && typeof f.ip === 'string').slice(0, 1024)
-            .map((f) => classify({ ...f, sources: [`${sess.agent} scan`], seenAt: time }));
+            .map((f) => ({ ...f, sources: [`${sess.agent} scan`], seenAt: time })); // identified by ingest
           record(sess, { kind: 'discovery', source: src, data: found, time });
           record(sess, { kind: 'event', source: src, severity: 'info', code: 'discovery.completed',
             message: `${sess.agent} scanned ${String(m.scope ?? 'its network')}: ${found.length} devices found`, time });

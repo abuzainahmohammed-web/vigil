@@ -40,15 +40,23 @@ type typeRule struct {
 	Brand    string `json:"brand"`
 	NotBrand string `json:"notBrand"`
 	NoPorts  bool   `json:"noPorts"`
+	Mac      string `json:"mac"`
 
-	svc, text, notText *regexp.Regexp
+	svc, text, notText, mac *regexp.Regexp
 }
 
 type deviceDB struct {
 	Types  map[string]string `json:"types"`
 	Brands []*brandEntry     `json:"brands"`
 	Rules  []*typeRule       `json:"rules"`
-	oui    map[string]string
+	// MAC blocks of chip and module makers, which say nothing about the device's brand.
+	ModuleMakers string `json:"moduleMakers"`
+	// Web server names that are software, not the device's maker.
+	Software string `json:"software"`
+	// SNMP private enterprise numbers -> brand.
+	Enterprises      map[string]string `json:"enterprises"`
+	oui              map[string]string
+	module, software *regexp.Regexp
 }
 
 var (
@@ -72,8 +80,9 @@ func loadDB() *deviceDB {
 			b.re = ci(b.Match)
 		}
 		for _, r := range d.Rules {
-			r.svc, r.text, r.notText = ci(r.Services), ci(r.Text), ci(r.NotText)
+			r.svc, r.text, r.notText, r.mac = ci(r.Services), ci(r.Text), ci(r.NotText), ci(r.Mac)
 		}
+		d.module, d.software = ci(d.ModuleMakers), ci(d.Software)
 		if zr, err := gzip.NewReader(bytes.NewReader(ouiGz)); err == nil {
 			sc := bufio.NewScanner(zr)
 			for sc.Scan() {
@@ -156,16 +165,32 @@ func classify(f *Found) {
 	if m := d["upnpModelName"]; m != "" && f.Model == "" {
 		f.Model = m
 	}
+	dbx := loadDB()
+	isModule := registered != "" && dbx.module != nil && dbx.module.MatchString(registered)
+	webServer := d["httpServer"]
+	if dbx.software != nil && dbx.software.MatchString(webServer) {
+		webServer = ""
+	}
+	snmpBrand := ""
+	if oid := strings.TrimPrefix(d["sysObjectID"], "."); strings.HasPrefix(oid, "1.3.6.1.4.1.") {
+		n, _, _ := strings.Cut(strings.TrimPrefix(oid, "1.3.6.1.4.1."), ".")
+		snmpBrand = dbx.Enterprises[n]
+	}
 	text := strings.Join([]string{d["tlsOrg"], d["tlsSubject"], d["httpServer"], d["httpTitle"], d["httpAuth"], d["ssdpServer"],
 		d["upnpManufacturer"], d["upnpModelName"], d["sysDescr"], d["onvifType"], f.Hostname, f.Name, f.Model}, " ")
 
 	// Brand: what the device says about itself first, then its MAC registration, then any name.
-	b := brandFor(f.Vendor, d["upnpManufacturer"], registered, d["tlsOrg"], d["sysDescr"], d["httpTitle"], d["httpServer"], f.Hostname, f.Name)
+	b := brandFor(f.Vendor, d["upnpManufacturer"], snmpBrand, d["sysDescr"], d["tlsOrg"], d["httpTitle"], webServer, f.Model, f.Name, f.Hostname, registered)
 	switch {
 	case b != nil:
 		f.Vendor, f.Group = b.Brand, b.Group
-	case f.Vendor == "" && registered != "":
+	case f.Vendor == "" && snmpBrand != "":
+		f.Vendor = snmpBrand
+	case f.Vendor == "" && registered != "" && !isModule:
 		f.Vendor = registered
+	}
+	if isModule && (b == nil || !b.re.MatchString(registered)) {
+		d["networkChip"] = registered
 	}
 
 	// Ports that only one manufacturer uses.
@@ -209,6 +234,9 @@ func classify(f *Found) {
 			continue
 		}
 		if r.notText != nil && r.notText.MatchString(text) {
+			continue
+		}
+		if r.mac != nil && (registered == "" || !r.mac.MatchString(registered)) {
 			continue
 		}
 		f.Type = r.Type

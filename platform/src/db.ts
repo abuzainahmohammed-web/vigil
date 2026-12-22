@@ -203,6 +203,7 @@ export function openDB(path: string): DB {
   if (!dcols.includes('host')) db.exec('ALTER TABLE devices ADD COLUMN host TEXT');
   if (!dcols.includes('driver')) db.exec('ALTER TABLE devices ADD COLUMN driver TEXT');
   if (!dcols.includes('type')) db.exec('ALTER TABLE devices ADD COLUMN type TEXT');
+  if (!dcols.includes('mac')) db.exec('ALTER TABLE devices ADD COLUMN mac TEXT');
   const ecols = (db.prepare('PRAGMA table_info(edges)').all() as { name: string }[]).map((c) => c.name);
   const pcols = (db.prepare('PRAGMA table_info(people)').all() as { name: string }[]).map((c) => c.name);
   if (!pcols.includes('username')) { db.exec('ALTER TABLE people ADD COLUMN username TEXT'); db.exec('CREATE UNIQUE INDEX IF NOT EXISTS people_username ON people(username)'); }

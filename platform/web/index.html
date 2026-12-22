@@ -320,6 +320,7 @@ tr:hover td { background: rgba(255,255,255,.015); }
             <div class="filters" style="margin:12px 0 0" id="discFilter"><button class="fchip on" data-df="all">All</button><button class="fchip" data-df="new">Ready to add</button><button class="fchip" data-df="mon">Monitored</button><button class="fchip" data-df="unk">Unidentified</button></div></div>
         </div>
         <div id="mfrStrip"></div>
+        <div id="discTools" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0"></div>
         <div class="discgrid" id="discGrid"></div>
       </section>
 
@@ -620,21 +621,48 @@ function renderDiscovery() {
     <circle cx="75" cy="75" r="48" fill="none" stroke="#16304D"/><circle cx="75" cy="75" r="24" fill="none" stroke="#16304D"/><path d="M3 75h144M75 3v144" stroke="#122842"/>${blips}<circle cx="75" cy="75" r="4" fill="#22D3EE"/></svg><div class="sweep"></div>`;
   const rank = (x) => (x.driver && !x.adopted ? 0 : x.adopted ? 1 : x.kind && !x.kind.startsWith('Unknown') ? 2 : 3);
   $('mfrStrip').innerHTML = VigilArt.vendorStrip(d, S.discVendor || '', (x) => x.adopted);
-  const list = d.filter((x) => (!S.discVendor || (x.vendor || 'Unknown manufacturer') === S.discVendor) && (S.discF === 'all' || (S.discF === 'new' && x.driver && !x.adopted) || (S.discF === 'mon' && x.adopted) || (S.discF === 'unk' && (!x.type || x.type === 'unknown'))))
+  // Device-type and site chips, and grouping.
+  const count = (key) => d.reduce((m, x) => { const k = key(x); m[k] = (m[k] || 0) + 1; return m; }, {});
+  const typeName = (x) => (x.kind || 'Unidentified').replace(/ \(.*\)$/, '');
+  const types = Object.entries(count(typeName)).sort((a, b) => b[1] - a[1]);
+  const sites = Object.entries(count((x) => x.siteName || 'Unknown site')).sort();
+  const chipBtn = (attr, val, label, n, on) => `<button class="fchip ${on ? 'on' : ''}" ${attr}="${esc(val)}">${esc(label)}${n != null ? ` <span class="dim">${n}</span>` : ''}</button>`;
+  $('discTools').innerHTML = `<span class="dim">Group by</span><select id="discGroup" style="width:auto">${[['', 'Nothing'], ['type', 'Device type'], ['site', 'Site'], ['vendor', 'Manufacturer']].map(([v, l]) => `<option value="${v}" ${(S.discGroup || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    ${sites.length > 1 ? `<span class="dim" style="margin-left:8px">Site</span>${chipBtn('data-dsite', '', 'All', null, !S.discSite)}${sites.map(([k, n]) => chipBtn('data-dsite', k, k, n, S.discSite === k)).join('')}` : ''}
+    <span class="dim" style="margin-left:8px">Type</span>${chipBtn('data-dtype', '', 'All', null, !S.discType)}${types.map(([k, n]) => chipBtn('data-dtype', k, k, n, S.discType === k)).join('')}`;
+  $('discGroup').onchange = (e) => { S.discGroup = e.target.value; renderDiscovery(); };
+  const list = d.filter((x) => (!S.discVendor || (x.vendor || 'Unknown manufacturer') === S.discVendor)
+      && (!S.discType || typeName(x) === S.discType) && (!S.discSite || (x.siteName || 'Unknown site') === S.discSite)
+      && (S.discF === 'all' || (S.discF === 'new' && x.driver && !x.adopted) || (S.discF === 'mon' && x.adopted) || (S.discF === 'unk' && (!x.type || x.type === 'unknown'))))
     .sort((a, b) => rank(a) - rank(b) || a.ip.localeCompare(b.ip, undefined, { numeric: true }));
-  $('discGrid').innerHTML = list.map((x) => {
-    const title = x.name || x.hostname || x.kind || x.ip;
-    const vm = [x.vendor, x.model].filter(Boolean).join(' ');
+  const conf = { high: ['#22C55E', 'Identified with high confidence'], medium: ['#F59E0B', 'Identified with medium confidence'], low: ['#64748B', 'Best guess'] };
+  const card = (x) => {
+    const title = x.suggestedName || x.name || x.hostname || x.kind || x.ip;
     const look = { type: x.type, class: x.kind, vendor: x.vendor, model: x.model, name: x.name || x.hostname };
+    const dt = x.details || {};
+    const [cc, ct] = conf[dt.confidence] || conf.low;
+    const why = [dt.brandFrom && x.vendor && `brand from ${dt.brandFrom}`, dt.typeFrom && `type from ${dt.typeFrom}`].filter(Boolean).join(' · ');
     let act = '<span class="dim">No driver yet</span>';
     if (x.adopted) act = '<span class="sev ok">Monitored</span>';
-    else if (x.driver) act = `<button class="sm primary" data-add='${esc(JSON.stringify({ edge: x.edge, ip: x.ip, name: title, driver: x.driver, type: x.type, vendor: x.vendor, model: x.model }))}'>Add to VIGIL</button>`;
+    else if (x.driver) act = `<button class="sm primary" data-add='${esc(JSON.stringify({ edge: x.edge, ip: x.ip, mac: x.mac, name: title, driver: x.driver, type: x.type, vendor: x.vendor, model: x.model }))}'>Add to VIGIL</button>`;
     return `<div class="disc"><div class="pic">${art(look, 70)}</div><div class="b">
-      ${VigilArt.brandBadge(x)}<b>${esc(title)}</b><div class="mono" style="color:#A9C4EA">${esc(x.ip)}<span class="dim"> ${esc(x.mac || '')}</span></div>
-      <div class="dim">${esc(x.kind || 'Unidentified')}${x.model ? ' · ' + esc(x.model) : ''}</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="tg" title="Site" style="color:#FDE68A;border-color:#5B4A12;background:#1F1A08">⌂ ${esc(x.siteName || 'Unknown site')}</span>${VigilArt.brandBadge(x)}</div>
+      <b>${esc(title)}</b><div class="mono" style="color:#A9C4EA">${esc(x.ip)}<span class="dim"> ${esc(x.mac || '')}</span></div>
+      <div class="dim"><i title="${ct}" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${cc};margin-right:5px"></i>${esc(x.kind || 'Unidentified')}${x.model ? ' · ' + esc(x.model) : ''}</div>
+      ${why || dt.networkChip ? `<div class="dim" style="font-size:11px">${esc(why)}${dt.networkChip ? `${why ? ' · ' : ''}network chip by ${esc(dt.networkChip)}` : ''}</div>` : ''}
       <div class="tags">${(x.openPorts || []).slice(0, 8).map((p) => `<span class="tg">${esc(p)}</span>`).join('')}${(x.services || []).slice(0, 4).map((p) => `<span class="tg" style="color:#C4B5FD">${esc(p)}</span>`).join('')}</div>
-      <div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span class="dim">via ${esc((x.sources || []).join(', '))}</span>${act}</div></div></div>`;
-  }).join('') || '<div class="empty panel" style="grid-column:1/-1">Nothing in this view.</div>';
+      <div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><span class="dim">via ${esc(x.via || x.edge)}</span>${act}</div></div></div>`;
+  };
+  const gkey = { type: typeName, site: (x) => x.siteName || 'Unknown site', vendor: (x) => x.vendor || 'Unknown manufacturer' }[S.discGroup];
+  let html = '';
+  if (gkey) {
+    const groups = {};
+    for (const x of list) (groups[gkey(x)] ||= []).push(x);
+    for (const [g, xs] of Object.entries(groups).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
+      html += `<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;margin:8px 0 2px"><b style="font-size:15px">${esc(g)}</b><span class="dim">${xs.length}</span><span style="flex:1;height:1px;background:#16304D"></span></div>` + xs.map(card).join('');
+    }
+  } else html = list.map(card).join('');
+  $('discGrid').innerHTML = html || '<div class="empty panel" style="grid-column:1/-1">Nothing in this view.</div>';
 }
 
 // Live state of a processor's own ports (relays, digital inputs, COM, IR), from the devices its agent reports.
@@ -913,6 +941,7 @@ async function deviceDrawer(id) {
     ${d.class === 'Relay' ? `<div class="sec" style="display:flex;gap:8px"><button class="primary" data-cmd="relay.close" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Close relay</button><button data-cmd="relay.open" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Open relay</button><button data-cmd="relay.pulse" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Pulse 1 s</button></div>` : ''}
     ${canPower ? `<div class="sec" style="display:flex;gap:8px"><button class="primary" data-cmd="power.on" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power on</button><button data-cmd="power.off" data-edge="${esc(d.edge_id)}" data-dev="${esc(d.device_ref)}">Power off</button></div>` : ''}
     <div class="sec"><div class="kv"><div>Room</div><div>${esc(d.room || '—')}</div><div>Type</div><div>${esc(d.class || '—')}</div><div>Make</div><div>${esc([d.vendor, d.model].filter(Boolean).join(' ') || '—')}</div>
+      <div>MAC address</div><div class="mono">${d.mac ? esc(d.mac) + ' <span class="dim">· IP followed on DHCP changes</span>' : '—'}</div>
       <div>Driver</div><div class="mono">${esc(d.driver || d.source)}</div><div>Edge</div><div class="mono">${esc(d.edge_id)}</div><div>Last seen</div><div>${ago(d.last_seen)}</div></div></div>
     <div class="sec"><h4 style="margin:0 0 8px">Live data</h4><div class="kv">${pts.length ? pts.map(([k, v]) => `<div>${esc(k)}</div><div class="mono">${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('') : '<div class="dim">Nothing reported yet.</div><div></div>'}</div></div>
     <div class="sec"><h4 style="margin:0 0 8px">Open alerts</h4>${al.length ? al.map(alertRow).join('') : '<div class="dim">None.</div>'}</div>
@@ -1009,7 +1038,7 @@ async function runCommand(edge, device, action, args, label) {
 
 // ---------- events ----------
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-tab],[data-go],[data-ack],[data-res],[data-dev],[data-room],[data-cf],[data-df],[data-af],[data-add],[data-cmd],[data-trail],[data-pedit],[data-pdel],[data-pinvite],[data-ppin],[data-pout],[data-ptoggle],[data-pdelp],[data-prov],[data-vendor],button');
+  const t = ev.target.closest('[data-tab],[data-go],[data-ack],[data-res],[data-dev],[data-room],[data-cf],[data-df],[data-dtype],[data-dsite],[data-af],[data-add],[data-cmd],[data-trail],[data-pedit],[data-pdel],[data-pinvite],[data-ppin],[data-pout],[data-ptoggle],[data-pdelp],[data-prov],[data-vendor],button');
   if (!t) return;
   try {
     if (t.dataset.tab || t.dataset.go) {
@@ -1029,11 +1058,13 @@ document.addEventListener('click', async (ev) => {
     if (t.dataset.dev) return deviceDrawer(t.dataset.dev);
     if (t.dataset.room) { S.tab = 'devices'; S.dq = t.dataset.room === 'Unassigned' ? '' : t.dataset.room; $('dq').value = S.dq; document.querySelector('.nav[data-tab=devices]').click(); return; }
     if (t.dataset.cf) { S.classF = t.dataset.cf; return renderDevices(); }
+    if (t.dataset.dtype !== undefined) { S.discType = t.dataset.dtype; return renderDiscovery(); }
+    if (t.dataset.dsite !== undefined) { S.discSite = t.dataset.dsite; return renderDiscovery(); }
     if (t.dataset.df) { S.discF = t.dataset.df; document.querySelectorAll('#discFilter .fchip').forEach((b) => b.classList.toggle('on', b === t)); return renderDiscovery(); }
     if (t.dataset.af) { S.alertF = t.dataset.af; document.querySelectorAll('#alertFilter .fchip').forEach((b) => b.classList.toggle('on', b === t)); if (S.alertF === 'all') S.allAlerts = await api('GET', '/api/alerts?status=all'); return renderAlerts(); }
     if (t.dataset.add) {
       const d = JSON.parse(t.dataset.add); t.disabled = true;
-      await runCommand(d.edge, 'edge', 'device.add', { id: 'disc-' + d.ip.replace(/\./g, '-'), name: d.name, room: 'Discovered', driver: d.driver, host: d.ip, type: d.type, vendor: d.vendor, model: d.model }, `Adding ${d.name}`);
+      await runCommand(d.edge, 'edge', 'device.add', { id: 'disc-' + d.ip.replace(/\./g, '-'), name: d.name, room: 'Discovered', driver: d.driver, host: d.ip, mac: d.mac, type: d.type, vendor: d.vendor, model: d.model }, `Adding ${d.name}`);
       return;
     }
     if (t.id === 'addEdge') return edgePairing();

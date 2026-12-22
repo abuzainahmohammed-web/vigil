@@ -8,6 +8,11 @@
 //                    connection also proves the device is up), ping as a last resort.
 //   device.remove    stops watching it.
 //
+// DHCP: each watched device is also remembered by MAC address. When it stops answering, the
+// agent looks for its MAC in the ARP table (knocking on the subnet if needed, at most every
+// 10 minutes) and moves it to the new IP by itself, reporting device.ip_changed. Every scan
+// also updates moved devices.
+//
 // The watch list is kept in monitor.json next to agent.json, so it survives reboots.
 
 using System;
@@ -37,6 +42,7 @@ namespace Pixora.Vigil.Agent
         public string Type { get; set; } = "";
         public string Vendor { get; set; } = "";
         public string Model { get; set; } = "";
+        public string Mac { get; set; } = "";
         public int[] Ports { get; set; } = Array.Empty<int>();
     }
 
@@ -58,6 +64,9 @@ namespace Pixora.Vigil.Agent
         private int _polling;
         private volatile bool _scanning;
         private bool _pingWorks = true;
+        private readonly ConcurrentDictionary<string, int> _misses = new ConcurrentDictionary<string, int>();
+        private DateTime _lastSweep = DateTime.MinValue;
+        private int _relocating;
 
         /// <summary>The processor's own addresses and masks (the Crestron glue fills this in; .NET is the fallback).</summary>
         public Func<IList<(IPAddress Address, IPAddress Mask)>> LocalNetworks { get; set; }
@@ -117,8 +126,15 @@ namespace Pixora.Vigil.Agent
                 Name = Str(a, "name").Length > 0 ? Str(a, "name") : host,
                 Room = Str(a, "room").Length > 0 ? Str(a, "room") : "Discovered",
                 Host = host, Type = Str(a, "type"), Vendor = Str(a, "vendor"), Model = Str(a, "model"),
+                Mac = NormMac(Str(a, "mac")),
                 Ports = _seenPorts.TryGetValue(host, out var p) ? p : Array.Empty<int>()
             };
+            if (t.Mac.Length == 0)
+            {
+                // Remember the MAC so the device is found again if DHCP gives it another address.
+                if (IPAddress.TryParse(host, out var hip)) TryConnect(hip, 80, 500).GetAwaiter().GetResult();
+                if (ReadArp().TryGetValue(host, out var m)) t.Mac = NormMac(m);
+            }
             lock (_lock) _targets[t.Id] = t;
             Save();
             Register(t);
@@ -143,7 +159,8 @@ namespace Pixora.Vigil.Agent
             _agent.RegisterDevice(new JsonObject
             {
                 ["id"] = t.Id, ["name"] = t.Name, ["room"] = t.Room, ["class"] = ClassOf(t.Type), ["host"] = t.Host,
-                ["port"] = t.Host, ["type"] = t.Type, ["vendor"] = t.Vendor, ["model"] = t.Model, ["driver"] = "agent.presence"
+                ["port"] = t.Host, ["type"] = t.Type, ["vendor"] = t.Vendor, ["model"] = t.Model, ["driver"] = "agent.presence",
+                ["mac"] = t.Mac
             });
         }
 
@@ -174,6 +191,7 @@ namespace Pixora.Vigil.Agent
             {
                 if (string.IsNullOrEmpty(_file) || !File.Exists(_file)) return;
                 var list = JsonSerializer.Deserialize<List<MonitorTarget>>(File.ReadAllText(_file)) ?? new List<MonitorTarget>();
+                foreach (var t in list) t.Mac = NormMac(t.Mac);
                 lock (_lock) foreach (var t in list) if (!string.IsNullOrEmpty(t.Id)) _targets[t.Id] = t;
                 foreach (var t in list) Register(t);
             }
@@ -203,6 +221,7 @@ namespace Pixora.Vigil.Agent
                 List<MonitorTarget> list;
                 lock (_lock) list = _targets.Values.ToList();
                 Parallel.ForEach(list, new ParallelOptions { MaxDegreeOfParallelism = 8 }, t => Check(t));
+                if (list.Any(t => t.Mac.Length > 0 && _misses.TryGetValue(t.Id, out var n) && n >= 2)) Relocate();
             }
             catch (Exception ex) { _log("VIGIL monitor: " + ex.Message); }
             finally { Interlocked.Exchange(ref _polling, 0); }
@@ -222,6 +241,13 @@ namespace Pixora.Vigil.Agent
             }
             if (!online && PingHost(ip, 1000)) { online = true; via = "ping"; }
             var rtt = (int)sw.ElapsedMilliseconds;
+            _misses[t.Id] = online ? 0 : (_misses.TryGetValue(t.Id, out var miss) ? miss + 1 : 1);
+            if (online && t.Mac.Length == 0 && ReadArp().TryGetValue(t.Host, out var learned) && NormMac(learned).Length > 0)
+            {
+                t.Mac = NormMac(learned); // devices added before MAC tracking learn it now
+                Save();
+                Register(t);
+            }
 
             var prev = _last.TryGetValue(t.Id, out var p) ? p : (Online: !online, Polls: 0);
             var polls = prev.Polls + 1;
@@ -265,6 +291,77 @@ namespace Pixora.Vigil.Agent
             catch (SocketException se) when (se.SocketErrorCode == SocketError.ConnectionRefused) { return Probe.Refused; }
             catch { return Probe.NoAnswer; }
             finally { try { c.Dispose(); } catch { } }
+        }
+
+        // ---------- DHCP: follow devices by MAC ----------
+
+        /// <summary>"AA:BB:CC:DD:EE:FF", or "" if it is not a MAC address.</summary>
+        public static string NormMac(string s)
+        {
+            var h = new string((s ?? "").ToUpperInvariant().Where(c => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')).ToArray());
+            if (h.Length != 12 || h == "000000000000" || h == "FFFFFFFFFFFF") return "";
+            return string.Join(":", Enumerable.Range(0, 6).Select(i => h.Substring(i * 2, 2)));
+        }
+
+        /// <summary>Moves watched devices whose MAC now answers at another IP. arp maps IP -> MAC.</summary>
+        public void FollowMacs(IDictionary<string, string> arp)
+        {
+            var where = new Dictionary<string, string>();
+            var dup = new HashSet<string>();
+            foreach (var kv in arp)
+            {
+                var mac = NormMac(kv.Value);
+                if (mac.Length == 0) continue;
+                if (where.ContainsKey(mac)) dup.Add(mac);
+                where[mac] = kv.Key;
+            }
+            List<MonitorTarget> moved = new List<MonitorTarget>();
+            var changes = new List<string>();
+            lock (_lock)
+            {
+                foreach (var t in _targets.Values)
+                {
+                    if (t.Mac.Length == 0 || dup.Contains(t.Mac) || !where.TryGetValue(t.Mac, out var ip) || ip == t.Host) continue;
+                    changes.Add(t.Id + "|" + t.Host + "|" + ip);
+                    t.Host = ip;
+                    if (_seenPorts.TryGetValue(ip, out var p) && p.Length > 0) t.Ports = p;
+                    moved.Add(t);
+                }
+            }
+            if (moved.Count == 0) return;
+            Save();
+            for (var i = 0; i < moved.Count; i++)
+            {
+                var t = moved[i];
+                var parts = changes[i].Split('|');
+                _log("VIGIL: " + t.Name + " moved from " + parts[1] + " to " + parts[2] + " (MAC " + t.Mac + ")");
+                Register(t);
+                _agent.PublishEvent(t.Id, "info", "device.ip_changed", "IP address changed from " + parts[1] + " to " + parts[2] + " (followed by MAC " + t.Mac + ")");
+                _last.TryRemove(t.Id, out _);
+                _misses[t.Id] = 0;
+                Task.Run(() => Check(t));
+            }
+        }
+
+        // A device with a known MAC stopped answering: find where DHCP put it.
+        private void Relocate()
+        {
+            if (Interlocked.Exchange(ref _relocating, 1) == 1) return;
+            try
+            {
+                FollowMacs(ReadArp());
+                bool stillMissing;
+                lock (_lock) stillMissing = _targets.Values.Any(t => t.Mac.Length > 0 && _misses.TryGetValue(t.Id, out var n) && n >= 2);
+                if (!stillMissing || DateTime.UtcNow - _lastSweep < TimeSpan.FromMinutes(10)) return;
+                _lastSweep = DateTime.UtcNow;
+                // Knock on every address so the moved device answers ARP, then look again.
+                var (self, network, prefix) = PickNetwork();
+                var hosts = HostsOf(network, prefix).Where(h => !h.Equals(self)).ToList();
+                Parallel.ForEach(hosts, new ParallelOptions { MaxDegreeOfParallelism = 32 }, ip => TryConnect(ip, 80, 300).GetAwaiter().GetResult());
+                FollowMacs(ReadArp());
+            }
+            catch (Exception ex) { _log("VIGIL: DHCP follow-up failed: " + ex.Message); }
+            finally { Interlocked.Exchange(ref _relocating, 0); }
         }
 
         // ---------- network scan ----------
@@ -341,7 +438,8 @@ namespace Pixora.Vigil.Agent
                 foreach (var o in items) list.Add(o);
             }
 
-            // Watched devices learn their open ports from the scan.
+            // Watched devices learn their open ports from the scan, and follow their MAC if DHCP moved them.
+            FollowMacs(arp);
             lock (_lock)
                 foreach (var t in _targets.Values)
                     if (_seenPorts.TryGetValue(t.Host, out var p) && p.Length > 0) t.Ports = p;
