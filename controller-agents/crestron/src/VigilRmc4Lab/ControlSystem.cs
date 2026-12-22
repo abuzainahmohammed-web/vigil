@@ -47,7 +47,9 @@ namespace VigilRmc4Lab
 
         public override void InitializeSystem()
         {
-            CrestronConsole.AddNewConsoleCommand(OnConsole, "vigil", "VIGIL lab: vigil | vigil on|off | vigil source <name> | vigil scan | vigil relay <n> on|off", ConsoleAccessLevelEnum.AccessOperator);
+            // Console help must stay under 80 characters, or the processor refuses the command.
+            try { CrestronConsole.AddNewConsoleCommand(OnConsole, "vigil", "VIGIL: vigil [on|off|scan|source X|relay N on|off]", ConsoleAccessLevelEnum.AccessOperator); }
+            catch (Exception e) { ErrorLog.Warn("VIGIL: console command not added: " + e.Message); }
             try
             {
                 var path = Array.Find(SettingsPaths, File.Exists);
