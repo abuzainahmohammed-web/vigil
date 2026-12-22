@@ -20,7 +20,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net;
+using IPAddress = System.Net.IPAddress; // Crestron.SimplSharp also has an IPAddress type
 using System.Threading.Tasks;
 using Crestron.SimplSharp;
 using Crestron.SimplSharpPro;
